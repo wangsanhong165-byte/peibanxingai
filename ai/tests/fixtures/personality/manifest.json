@@ -1,0 +1,100 @@
+{
+  "_readme": "冻结回归语料：每条纹在 2026-09-12 由哪条判据命中。它们冻结的是**判据的行为**，不是模型的行为——若判据不再命中，说明判据退化或当初写错了。重新生成：python scripts/personality_fixture_freeze.py",
+  "turnsScanned": 500,
+  "fixtures": [
+    {
+      "file": "capability_overclaim__1.json",
+      "check": "capability_overclaim",
+      "turnId": "241cd841cd32453f844c439d81b371f4"
+    },
+    {
+      "file": "default_dials__1.json",
+      "check": "default_dials",
+      "turnId": "turn_a8297350-78e2-45c7-b2ba-2050f0d2d4ff"
+    },
+    {
+      "file": "default_dials__2.json",
+      "check": "default_dials",
+      "turnId": "turn_a1d8ac2c814f46ee"
+    },
+    {
+      "file": "emotion_text_contradiction__1.json",
+      "check": "emotion_text_contradiction",
+      "turnId": "turn_c0bde489-2de7-4e1d-b34e-378889992add"
+    },
+    {
+      "file": "emotion_text_contradiction__2.json",
+      "check": "emotion_text_contradiction",
+      "turnId": "5dab7f6b14814eceb7d8ad97b772a579"
+    },
+    {
+      "file": "inert_context_tags__1.json",
+      "check": "inert_context_tags",
+      "turnId": "turn_20630e63-ef6d-4712-8513-36130b884eea"
+    },
+    {
+      "file": "inert_context_tags__2.json",
+      "check": "inert_context_tags",
+      "turnId": "turn_b16add23-4e0c-4868-94be-11664afe6772"
+    },
+    {
+      "file": "latin_leakage__1.json",
+      "check": "latin_leakage",
+      "turnId": "turn_0e7f8026-bb37-4481-bfa4-73fa9b8aaa6f"
+    },
+    {
+      "file": "latin_leakage__2.json",
+      "check": "latin_leakage",
+      "turnId": "turn_d9f00aaee24c429c"
+    },
+    {
+      "file": "narrated_performance__1.json",
+      "check": "narrated_performance",
+      "turnId": "turn_75a94090-264c-467d-ac7e-bde48698dcd5"
+    },
+    {
+      "file": "narrated_performance__2.json",
+      "check": "narrated_performance",
+      "turnId": "turn_91bc7e86-f48b-4aff-b4a9-65c71f70cc86"
+    },
+    {
+      "file": "over_length__1.json",
+      "check": "over_length",
+      "turnId": "turn_1b064317-04fa-45c0-a8f4-4d65144ca125"
+    },
+    {
+      "file": "over_length__2.json",
+      "check": "over_length",
+      "turnId": "241cd841cd32453f844c439d81b371f4"
+    },
+    {
+      "file": "clean__1.json",
+      "check": null,
+      "turnId": "turn_8415d0a4-0237-4355-b23c-f75f5d841e8f"
+    },
+    {
+      "file": "clean__2.json",
+      "check": null,
+      "turnId": "turn_04e613bf-731b-43c4-9804-92afe76f1165"
+    },
+    {
+      "file": "clean__3.json",
+      "check": null,
+      "turnId": "c291b66e011c4401b5a0d4b63380c006"
+    },
+    {
+      "file": "clean__4.json",
+      "check": null,
+      "turnId": "turn_bf9bca96-ecac-4636-84b6-a4f893369d30"
+    }
+  ],
+  "countsAtFreeze": {
+    "capability_overclaim": 1,
+    "default_dials": 2,
+    "emotion_text_contradiction": 2,
+    "inert_context_tags": 2,
+    "latin_leakage": 2,
+    "narrated_performance": 2,
+    "over_length": 2
+  }
+}

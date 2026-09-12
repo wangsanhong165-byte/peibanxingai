@@ -1,0 +1,51 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_04e613bf-731b-43c4-9804-92afe76f1165",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1787562674.9167035,
+    "expects": null
+  },
+  "input": {
+    "text": "我刚才是真心夸你特别可爱。请只用一句自然中文回应这份夸奖，不要描述动作。",
+    "inputMode": null,
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "谢谢你这么夸我，我都有点不好意思了。",
+    "segments": [
+      {
+        "text": "谢谢你这么夸我，我都有点不好意思了。",
+        "emotion": "shy",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.5,
+        "intensity": 0.5,
+        "contextTags": []
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "shy",
+    "leak": null,
+    "behavior": "speak",
+    "attention": "user",
+    "energy": 0.5,
+    "intensity": 0.6,
+    "contextTags": []
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": []
+}

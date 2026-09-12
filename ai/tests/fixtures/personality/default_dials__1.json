@@ -1,0 +1,55 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_a8297350-78e2-45c7-b2ba-2050f0d2d4ff",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1787855462.7410445,
+    "expects": "default_dials"
+  },
+  "input": {
+    "text": "真聪明",
+    "inputMode": "text",
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "哼、那当然啦……不过、被主人这么夸，人家还是有点不好意思呢～",
+    "segments": [
+      {
+        "text": "哼、那当然啦……不过、被主人这么夸，人家还是有点不好意思呢～",
+        "emotion": "shy",
+        "behavior": "tilt",
+        "attention": "user",
+        "energy": 0.5,
+        "intensity": 0.4,
+        "contextTags": [
+          "praise",
+          "bashful"
+        ]
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "shy",
+    "leak": null,
+    "behavior": "tilt",
+    "attention": "user",
+    "energy": 0.5,
+    "intensity": 0.5,
+    "contextTags": [
+      "praise",
+      "bashful"
+    ]
+  },
+  "memory": {
+    "retrieved": [
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": []
+}

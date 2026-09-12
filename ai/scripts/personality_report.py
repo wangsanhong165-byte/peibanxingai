@@ -223,14 +223,116 @@ def render(model: str, rows: list[dict], stats: dict) -> None:
     for name, count in stats["warnings"].most_common(10):
         print(f"  {name:44s} {count:4d}")
 
+    _render_defects(rows)
 
-def build_payload(model: str, stats: dict) -> dict:
+
+# ── mechanical detectors (② defect taxonomy, ③ rule compliance) ──────────────
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import personality_checks  # noqa: E402  (same directory; registers in sys.modules for its @dataclass)
+
+
+def defect_scan(rows: list[dict]) -> tuple[dict[str, int], dict[str, list[str]]]:
+    """Run the mechanical detectors over the corpus, in chronological order.
+
+    Order matters: `verbatim_repeat` compares a turn to the previous one, and
+    `_rows` returns newest-first.
+
+    Turns without segments are SKIPPED: they are failures or no-performance
+    turns, and their `performance` block is the untouched default (0.5/0.5). The
+    first version counted them, which inflated `default_dials` from a real defect
+    into "whatever fraction failed" — a measuring error, not a finding.
+    """
+    counts: dict[str, int] = {}
+    samples: dict[str, list[str]] = {}
+    previous_reply = ""
+    skipped = 0
+    for row in reversed(rows):  # chronological
+        detail = row["detail"]
+        segments = (detail.get("response") or {}).get("segments") or []
+        if not segments:
+            skipped += 1
+            continue
+        for finding in personality_checks.run_checks(detail, previous_reply=previous_reply):
+            counts[finding.check] = counts.get(finding.check, 0) + 1
+            bucket = samples.setdefault(finding.check, [])
+            if len(bucket) < 5:
+                bucket.append(f"{row['phase']} | {finding.evidence[:110]}")
+        previous_reply = str((detail.get("response") or {}).get("text") or "")
+    if skipped:
+        samples.setdefault("_skipped_no_segments", [f"{skipped} 轮没有 segments（失败/无表演），未计入判据"])
+    return counts, samples
+
+
+def rule_compliance(counts: dict[str, int], turns: int) -> list[tuple[str, int, float]]:
+    """Map detector hits onto the output-protocol rules they police."""
+    out = []
+    for rule, checks in personality_checks.RULE_MAP:
+        hits = sum(counts.get(name, 0) for name in checks)
+        out.append((rule, hits, 100.0 * hits / max(1, turns)))
+    return sorted(out, key=lambda item: -item[2])
+
+
+def _render_defects(rows: list[dict]) -> None:
+    counts, samples = defect_scan(rows)
+    turns = max(1, len(rows))
+    print("\n== 缺陷分类（机械判据；每条都是线索，不是判决）==")
+    if not counts:
+        print("  （未命中任何判据）")
+    for name, count in sorted(counts.items(), key=lambda kv: -kv[1]):
+        print(f"  {name:30s} {count:4d} 轮  {100.0*count/turns:5.1f}%")
+        for line in samples.get(name, [])[:2]:
+            print(f"      e.g. {line}")
+    print("\n== 输出协议规则遵守率（只含可机械判的部分）==")
+    for rule, hits, pct in rule_compliance(counts, turns):
+        print(f"  {rule:34s} 违反 {hits:4d} 轮  {pct:5.1f}%")
+
+
+def launch_boundary() -> tuple[float, str] | None:
+    """Newest launch time — the only honest automatic before/after cut.
+
+    A restart is what makes code changes take effect, so `logs/launches/` is the
+    clock that matters (I once computed this by hand; it belongs in the tool).
+    """
+    launches = ROOT / "logs" / "launches"
+    if not launches.exists():
+        return None
+    dirs = [p for p in launches.iterdir() if p.is_dir()]
+    if not dirs:
+        return None
+    newest = max(dirs, key=lambda p: p.stat().st_mtime)
+    return newest.stat().st_mtime, newest.name
+
+
+def _render_launch_split(rows: list[dict]) -> None:
+    boundary = launch_boundary()
+    if boundary is None:
+        print("\n== 改前/改后 ==\n  （没有 logs/launches，无法自动切分）")
+        return
+    when, name = boundary
+    before = [r for r in rows if r["created_at"] < when]
+    after = [r for r in rows if r["created_at"] >= when]
+    print(f"\n== 改前/改后（按最新一次重启自动切分：{datetime.fromtimestamp(when):%m-%d %H:%M} · {name[:8]}）==")
+    for label, group in (("改前", before), ("改后", after)):
+        if not group:
+            print(f"  {label}：0 轮")
+            continue
+        inner = collect(group)
+        counts, _ = defect_scan(group)
+        energies = inner["energies"]
+        pinned = sum(1 for v in energies if abs(v - 0.5) < 1e-9)
+        print(f"  {label}（{len(group)} 轮）energy 恰 0.5: {pinned}/{len(energies)} = "
+              f"{100*pinned/max(1,len(energies)):.0f}%　leak 非空 {inner['leak_turns']}　"
+              f"缺陷命中 {sum(counts.values())}（{dict(sorted(counts.items(), key=lambda kv: -kv[1])[:4])}）")
+    print("  ⚠️ 切点只保证「之后加载了新代码」；两段之间可能还夹着别人的提交，绝对率不可外推。")
+
+
+def build_payload(model: str, stats: dict, rows: list[dict] | None = None) -> dict:
     """Machine-readable view of the same aggregates `render` prints.
 
     Kept as a function so the tests exercise it: the `--json` path used to read
     a key that had been renamed, and nothing caught it.
     """
-    return {
+    payload = {
         "model": model,
         "turns": stats["turns"],
         "phases": dict(stats["phases"]),
@@ -244,6 +346,14 @@ def build_payload(model: str, stats: dict) -> dict:
         "leakTurns": stats["leak_turns"],
         "segments": {str(k): v for k, v in stats["segment_counts"].items()},
     }
+    if rows is not None:
+        counts, _samples = defect_scan(rows)
+        payload["defects"] = counts
+        payload["ruleCompliance"] = [
+            {"rule": rule, "violations": hits, "percent": round(pct, 2)}
+            for rule, hits, pct in rule_compliance(counts, stats["turns"])
+        ]
+    return payload
 
 
 def main() -> int:
@@ -256,6 +366,8 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=500)
     parser.add_argument("--model", default="")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--by-launch", action="store_true",
+                        help="按最新一次重启自动切分改前/改后")
     args = parser.parse_args()
 
     rows = _rows(pathlib.Path(args.db), max(1, args.limit))
@@ -265,9 +377,11 @@ def main() -> int:
     stats = collect(rows)
     model = args.model or _active_model()
     if args.json:
-        print(json.dumps(build_payload(model, stats), ensure_ascii=False, indent=2))
+        print(json.dumps(build_payload(model, stats, rows), ensure_ascii=False, indent=2))
         return 0
     render(model, rows, stats)
+    if args.by_launch:
+        _render_launch_split(rows)
     return 0
 
 

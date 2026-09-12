@@ -1,0 +1,68 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_bf9bca96-ecac-4636-84b6-a4f893369d30",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1787567147.833117,
+    "expects": null
+  },
+  "input": {
+    "text": "什么意思",
+    "inputMode": null,
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "我的意思是，我信这个，比信你手机里的闹钟还实在。怎么，你也有想跟我说的鬼故事？",
+    "segments": [
+      {
+        "text": "我的意思是，我信这个，比信你手机里的闹钟还实在。",
+        "emotion": "neutral",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.5,
+        "intensity": 0.5,
+        "contextTags": [
+          "semantic_recovery"
+        ]
+      },
+      {
+        "text": "怎么，你也有想跟我说的鬼故事？",
+        "emotion": "neutral",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.5,
+        "intensity": 0.5,
+        "contextTags": [
+          "semantic_recovery"
+        ]
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "neutral",
+    "leak": null,
+    "behavior": "speak",
+    "attention": "user",
+    "energy": 0.5,
+    "intensity": 0.45,
+    "contextTags": [
+      "semantic_recovery"
+    ]
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": [
+    "assistant_reply_semantic_recovered"
+  ]
+}

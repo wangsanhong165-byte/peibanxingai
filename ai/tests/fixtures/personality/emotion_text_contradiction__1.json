@@ -1,0 +1,55 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_c0bde489-2de7-4e1d-b34e-378889992add",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1787567121.1750085,
+    "expects": "emotion_text_contradiction"
+  },
+  "input": {
+    "text": "你怎么这么确定",
+    "inputMode": null,
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "哼，我当鲸鱼这么多年，海里那些影子可没少见过，我亲眼撞见的还能有假？",
+    "segments": [
+      {
+        "text": "哼，我当鲸鱼这么多年，海里那些影子可没少见过，我亲眼撞见的还能有假？",
+        "emotion": "playful",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.6,
+        "intensity": 0.5,
+        "contextTags": [
+          "ghost"
+        ]
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "playful",
+    "leak": null,
+    "behavior": "speak",
+    "attention": "user",
+    "energy": 0.6,
+    "intensity": 0.6,
+    "contextTags": [
+      "ghost"
+    ]
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": []
+}

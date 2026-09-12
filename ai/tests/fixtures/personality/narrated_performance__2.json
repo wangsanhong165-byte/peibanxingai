@@ -1,0 +1,51 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_91bc7e86-f48b-4aff-b4a9-65c71f70cc86",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1787595398.57825,
+    "expects": "narrated_performance"
+  },
+  "input": {
+    "text": "你不害羞吗",
+    "inputMode": "text",
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "我为什么要害羞呀，你都这么直接了，该脸红的是你吧~",
+    "segments": [
+      {
+        "text": "我为什么要害羞呀，你都这么直接了，该脸红的是你吧~",
+        "emotion": "shy",
+        "behavior": "shrug",
+        "attention": "user",
+        "energy": 0.6,
+        "intensity": 0.4,
+        "contextTags": []
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "shy",
+    "leak": null,
+    "behavior": "shrug",
+    "attention": "user",
+    "energy": 0.6,
+    "intensity": 0.5,
+    "contextTags": []
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": []
+}

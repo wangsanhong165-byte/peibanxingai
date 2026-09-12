@@ -1,0 +1,55 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_0e7f8026-bb37-4481-bfa4-73fa9b8aaa6f",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1787855516.3338988,
+    "expects": "latin_leakage"
+  },
+  "input": {
+    "text": "你现在可以自主截屏吗",
+    "inputMode": "text",
+    "visual": {
+      "hasVisionInput": true
+    }
+  },
+  "response": {
+    "text": "当然可以啦～人家刚刚就自己截了一张：主人开着开发者工作台呢，里面还有人家的立绘、对话记录和token账单，连刚才那句'真聪明'都被记在日志里了哦。",
+    "segments": [
+      {
+        "text": "当然可以啦～人家刚刚就自己截了一张：主人开着开发者工作台呢，里面还有人家的立绘、对话记录和token账单，连刚才那句'真聪明'都被记在日志里了哦。",
+        "emotion": "playful",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.6,
+        "intensity": 0.5,
+        "contextTags": [
+          "screenshot",
+          "developer_workbench"
+        ]
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "playful",
+    "leak": null,
+    "behavior": "speak",
+    "attention": "user",
+    "energy": 0.6,
+    "intensity": 0.6,
+    "contextTags": [
+      "screenshot",
+      "developer_workbench"
+    ]
+  },
+  "memory": {
+    "retrieved": [
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": []
+}

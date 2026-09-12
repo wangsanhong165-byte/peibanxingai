@@ -1,0 +1,51 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_d9f00aaee24c429c",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1789105307.7902477,
+    "expects": "latin_leakage"
+  },
+  "input": {
+    "text": "帮我看一下我现在的屏幕上是什么内容，用一句话描述。",
+    "inputMode": "text",
+    "visual": {
+      "hasVisionInput": true
+    }
+  },
+  "response": {
+    "text": "嗯……你屏幕上开着一个 deepseek 的聊天窗口，左边列着历史会话，底下一个 PowerShell 终端，右侧还浮着个语音录音的小面板——一堆任务日志，看着像在调语音转文字那套东西。",
+    "segments": [
+      {
+        "text": "嗯……你屏幕上开着一个 deepseek 的聊天窗口，左边列着历史会话，底下一个 PowerShell 终端，右侧还浮着个语音录音的小面板——一堆任务日志，看着像在调语音转文字那套东西。",
+        "emotion": "neutral",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.5,
+        "intensity": 0.5,
+        "contextTags": []
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "neutral",
+    "leak": null,
+    "behavior": "speak",
+    "attention": "user",
+    "energy": 0.5,
+    "intensity": 0.5,
+    "contextTags": []
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": []
+}

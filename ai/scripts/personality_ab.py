@@ -1,0 +1,189 @@
+"""Production-faithful OFFLINE A/B: full pipeline, real LLM, frozen inputs.
+
+PROMOTED from `.tmp/ab-offline.py` on 2026-09-12 — the same trap as
+`.tmp/audit_pytest_plugin.py`: the most useful instrument of the round was sitting
+in a gitignored scratch directory with no reference anywhere.
+
+Why this exists: the earlier pilot sent only persona + protocol to the provider, so
+it could not answer "does this happen under the REAL compiled prompt?" (which also
+carries pinned/compiled memory, character state, emotion continuity, temporal
+anchors and history). This harness drives `CharacterRuntime.handle_turn` — the same
+entry point production uses — so the whole chain runs for real:
+PromptCompiler -> provider -> ResponseValidator -> ResponseInterpreter ->
+EmotionStep -> TurnRecorder.
+
+Safety (mirrors tests/conftest.py:13-57 — a test suite once emptied the LIVE
+compiled memory, see docs/personality-layer-handoff.md §5.3):
+  * MEMORY_DB_PATH / SOULLINK_TURN_TRACE_DB are redirected into .tmp BEFORE any
+    app import, because store.py builds its singleton at import time;
+  * compiler._BASE_DIR and emotion_prototypes._CACHE_DIR are re-pinned the same
+    way conftest does;
+  * every arm runs in its OWN process with its OWN data dir, so memory / emotion /
+    history state cannot bleed between arms;
+  * LLM_PROVIDERS_PATH is deliberately NOT touched, so the REAL provider is used.
+
+Arms:
+  flat   = example `energy` values forced to 0.5 everywhere (the pre-2026-09-12
+           shipped prompt) — the control.
+  landed = the shipped prompt as it now stands.
+
+`--legacy-validator` additionally restores the pre-2026-09-12 `_emotion_supported`
+(plain `emotion in accepted_emotions`), which rewrote the protocol-required
+compound `surface>truth` to `neutral` before the interpreter could split it. That
+switch is how the 1:1:1 causal proof was obtained (raw compound -> post-pipeline
+`neutral` -> `emotion_coerced:1`).
+
+Usage (costs real LLM calls; 8 inputs ≈ 2-4 min):
+    python scripts/personality_ab.py --arm flat   --inputs 8
+    python scripts/personality_ab.py --arm landed --inputs 8
+    python scripts/personality_ab.py --arm landed --legacy-validator --inputs 8
+
+Results land in `.tmp/ab-offline-<arm>[-legacy].json`; compare them with
+`.tmp/ab-raw-model.py` (raw model fields vs post-pipeline fields).
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import pathlib
+import re
+import sys
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+FROZEN = ROOT / ".tmp" / "ab-frozen-inputs.json"
+
+
+def redirect_live_data(arm: str) -> pathlib.Path:
+    """Must run BEFORE importing app modules (store builds its singleton on import)."""
+    sandbox = ROOT / ".tmp" / f"ab-offline-{arm}"
+    (sandbox / "memory").mkdir(parents=True, exist_ok=True)
+    os.environ["MEMORY_DB_PATH"] = str(sandbox / "memory" / "memory.db")
+    os.environ["SOULLINK_TURN_TRACE_DB"] = str(sandbox / "turns.db")
+    return sandbox
+
+
+def install_arm(arm: str, legacy_validator: bool = False) -> None:
+    """`flat` rewrites every example energy to 0.5; `landed` changes nothing."""
+    if legacy_validator:
+        from app.runtime.response_validator import ResponseValidator
+
+        ResponseValidator._emotion_supported = staticmethod(
+            lambda emotion, accepted_emotions: emotion in accepted_emotions
+        )
+    if arm != "flat":
+        return
+    from app.runtime.prompt_compiler import PromptCompiler
+
+    original = PromptCompiler._output_protocol  # staticmethod -> plain function
+    pattern = re.compile(r'"energy":[0-9.]+')
+
+    def flattened(language: str, emotions: str, behaviors: str) -> str:
+        return pattern.sub('"energy":0.5', original(language, emotions, behaviors))
+
+    PromptCompiler._output_protocol = staticmethod(flattened)
+
+
+def pin_compiled_memory(sandbox: pathlib.Path) -> None:
+    from app.memory import compiler as memory_compiler
+    from app.memory import emotion_prototypes
+
+    memory_compiler._BASE_DIR = sandbox
+    emotion_prototypes._CACHE_DIR = sandbox / "memory"
+
+
+def frozen_inputs(limit: int) -> list[str]:
+    if not FROZEN.exists():
+        raise SystemExit(
+            f"no frozen inputs at {FROZEN} — freeze a set first (they must be the SAME "
+            "list for every arm, or the comparison is meaningless)"
+        )
+    return json.loads(FROZEN.read_text("utf-8"))[:limit]
+
+
+async def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--arm", choices=("flat", "landed"), required=True)
+    parser.add_argument("--legacy-validator", action="store_true")
+    parser.add_argument("--inputs", type=int, default=8)
+    args = parser.parse_args()
+
+    sandbox = redirect_live_data(args.arm + ("-legacy" if args.legacy_validator else ""))
+
+    from app.runtime.character_turn import TurnInput
+    from app.runtime.runtime import CharacterRuntime
+
+    pin_compiled_memory(sandbox)
+    install_arm(args.arm, args.legacy_validator)
+
+    inputs = frozen_inputs(args.inputs)
+    runtime = CharacterRuntime()
+
+    # Spy on the provider so we can see the MODEL's raw segments — the pipeline
+    # deliberately normalises them (validator then interpreter), and post-pipeline
+    # values cannot tell "the model never sent a compound emotion" apart from
+    # "it sent one and something ate it". That distinction is the whole question.
+    raw_per_call: list[list[dict]] = []
+    llm = runtime.providers.get("llm")
+    if llm is not None:
+        original_generate = llm.generate
+
+        async def spy(messages, **kwargs):
+            response = await original_generate(messages, **kwargs)
+            raw_per_call.append([dict(s) for s in (response.segments or []) if isinstance(s, dict)])
+            return response
+
+        llm.generate = spy
+    print(f"arm={args.arm} sandbox={sandbox} inputs={len(inputs)} raw_spy={llm is not None}")
+
+    results = []
+    for index, text in enumerate(inputs, start=1):
+        started = time.time()
+        before = len(raw_per_call)
+        entry = {"arm": args.arm, "input": text, "error": "", "segments": [], "warnings": []}
+        try:
+            turn = await runtime.handle_turn(TurnInput(text=text))
+            entry["reply"] = (turn.reply_text or "")[:500]
+            entry["performance"] = {
+                "emotion": turn.output.performance.emotion,
+                "leak": turn.output.performance.leak,
+                "behavior": turn.output.performance.behavior,
+                "attention": turn.output.performance.attention,
+                "energy": turn.output.performance.energy,
+                "intensity": turn.output.performance.intensity,
+                "contextTags": list(turn.output.performance.context_tags or ()),
+            }
+            entry["segments"] = [
+                {"emotion": s.get("emotion"), "energy": s.get("energy"),
+                 "intensity": s.get("intensity"), "leak": s.get("leak"),
+                 "attention": s.get("attention")}
+                for s in (turn.segments or []) if isinstance(s, dict)
+            ]
+            entry["warnings"] = list(turn.warnings or [])
+        except Exception as exc:  # noqa: BLE001 — report the arm's failure, don't hide it
+            entry["error"] = f"{type(exc).__name__}: {exc}"
+        entry["seconds"] = round(time.time() - started, 2)
+        entry["raw_model_segments"] = [
+            {"emotion": s.get("emotion"), "energy": s.get("energy"),
+             "intensity": s.get("intensity"), "attention": s.get("attention")}
+            for call in raw_per_call[before:] for s in call
+        ]
+        results.append(entry)
+        print(f"  [{index}/{len(inputs)}] {entry['error'][:70] or entry.get('performance', {}).get('emotion')} "
+              f"({entry['seconds']}s)")
+
+    # Output name MUST carry the legacy flag: the first version wrote both runs to
+    # the same file and silently destroyed the clean arm's raw capture.
+    suffix = "-legacy" if args.legacy_validator else ""
+    out = ROOT / ".tmp" / f"ab-offline-{args.arm}{suffix}.json"
+    out.write_text(json.dumps(results, ensure_ascii=False, indent=2), "utf-8")
+    print(f"wrote {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(asyncio.run(main()))

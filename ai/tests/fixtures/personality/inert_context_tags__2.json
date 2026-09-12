@@ -1,0 +1,57 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_b16add23-4e0c-4868-94be-11664afe6772",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1788325854.9512846,
+    "expects": "inert_context_tags"
+  },
+  "input": {
+    "text": "嘿，测试一下！跟你说我今天看到一只超肥的橘猫，趴在路边像个盘子一样，笑死",
+    "inputMode": "text",
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "哈哈，橘猫嘛，俗话说十个橘猫九个胖，剩下那个特别胖！能趴成盘子说明人家已经修炼到满级啦，这不叫肥，这叫富态～",
+    "segments": [
+      {
+        "text": "哈哈，橘猫嘛，俗话说十个橘猫九个胖，剩下那个特别胖！能趴成盘子说明人家已经修炼到满级啦，这不叫肥，这叫富态～",
+        "emotion": "playful",
+        "behavior": "laugh",
+        "attention": "user",
+        "energy": 0.7,
+        "intensity": 0.6,
+        "contextTags": [
+          "banter",
+          "joke"
+        ]
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "playful",
+    "leak": null,
+    "behavior": "laugh",
+    "attention": "user",
+    "energy": 0.7,
+    "intensity": 0.6,
+    "contextTags": [
+      "banter",
+      "joke"
+    ]
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": []
+}

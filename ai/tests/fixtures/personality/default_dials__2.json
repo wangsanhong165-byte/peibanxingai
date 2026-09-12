@@ -1,0 +1,53 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_a1d8ac2c814f46ee",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1789187317.3135512,
+    "expects": "default_dials"
+  },
+  "input": {
+    "text": "你好呀，用一句话说说你现在的心情。",
+    "inputMode": "text",
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "哼，大中午的才想起问我心情？……还行啦，正惦记着午饭那碗白米饭呢，你倒是挑这时候来撩。",
+    "segments": [
+      {
+        "text": "哼，大中午的才想起问我心情？……还行啦，正惦记着午饭那碗白米饭呢，你倒是挑这时候来撩。",
+        "emotion": "pout",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.5,
+        "intensity": 0.5,
+        "contextTags": []
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "pout",
+    "leak": null,
+    "behavior": "speak",
+    "attention": "user",
+    "energy": 0.5,
+    "intensity": 0.5,
+    "contextTags": []
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": [
+    "tsundere_leak_derived"
+  ]
+}

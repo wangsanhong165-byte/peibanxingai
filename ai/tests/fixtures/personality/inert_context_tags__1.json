@@ -1,0 +1,55 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_20630e63-ef6d-4712-8513-36130b884eea",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1787562500.1339567,
+    "expects": "inert_context_tags"
+  },
+  "input": {
+    "text": "请用一句自然中文庆祝这个特别好的消息，表现出非常强烈而真诚的高兴，不要描述动作。",
+    "inputMode": null,
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "太好了，真的太好了，我高兴得心都要飞出来了，这消息简直让我整个人都亮堂起来！",
+    "segments": [
+      {
+        "text": "太好了，真的太好了，我高兴得心都要飞出来了，这消息简直让我整个人都亮堂起来！",
+        "emotion": "joyful",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.9,
+        "intensity": 0.9,
+        "contextTags": [
+          "celebration"
+        ]
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "joyful",
+    "leak": null,
+    "behavior": "speak",
+    "attention": "user",
+    "energy": 0.9,
+    "intensity": 1.0,
+    "contextTags": [
+      "celebration"
+    ]
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": []
+}
