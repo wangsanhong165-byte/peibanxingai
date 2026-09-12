@@ -63,7 +63,9 @@ RENDERER_DETAIL = re.compile(
     r"(Param[A-Za-z]|Cubism|\.motion3|\.exp3|\.model3|naturalVAD|motionPlan|keyframe|关键帧)", re.I
 )
 AI_SELF_ID = re.compile(r"(我是(?:一个)?(?:AI|人工智能|助手|模型|程序|语言模型)|作为(?:一个)?(?:AI|助手|模型))")
-CLAIM_SEEN = re.compile(r"(我(?:已经)?(?:看到|看到了|看见|看了)|屏幕上|我这边显示|画面里)")
+CLAIM_SEEN = re.compile(
+    r"(我(?:已经)?(?:看到|看到了|看见|看了)|我[^，。！？\s]{0,4}(?:看着|盯着)|屏幕上|我这边显示|画面里)"
+)
 CLAIM_SEARCHED = re.compile(r"(我(?:搜到|搜到了|查到|查到了|搜索到)|网上说)")
 CLAIM_REMEMBER = re.compile(r"(我(?:记得|想起|想起来)|你(?:上次|之前|那天)(?:说|提)过)")
 

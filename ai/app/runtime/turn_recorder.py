@@ -289,6 +289,17 @@ class TurnRecorder:
             },
             "response": {
                 "text": _safe_text(turn.reply_text),
+                # Only the SHAPE of the model's plan, never its text: the trace
+                # deliberately excludes private reasoning, and the guard test asserts a
+                # sentinel does not survive sanitization
+                # (tests/test_user_views_and_turn_recorder.py:181). Recording presence +
+                # length is enough to tell "she reasoned about the thread" from "she did
+                # not" — which is what the 2026-09-13 initiative investigation needed —
+                # without persisting the content.
+                "reasoningMeta": {
+                    "present": bool(turn.reasoning),
+                    "chars": len(turn.reasoning or ""),
+                },
                 "segments": [
                     {
                         "text": _safe_text(item.get("text"), 300),

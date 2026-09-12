@@ -30,7 +30,7 @@ id=344  open_loop  active=1  conf=0.8
 那是**我的测试报错**，不是用户的事。⇒ **屏幕观察直接进入"用户事实"**，无来源标记、无隔离。
 **归属**：记忆层写入端（`app/memory/**` 的 extractor/reflection），人格侧只是消费者。
 
-### 1.2 记忆层 ⚠️ 一次对话就沉淀"性格判断"
+### 1.2 记忆层 ⚠️ 一次对话就沉淀"性格判断" —— **这是提案，不是我该单方面改的**
 
 我脚本里重复问了一次"我最喜欢的颜色"（召回探针的正常做法），记忆层随即写下：
 
@@ -39,36 +39,57 @@ id=340  relationship  active=1  conf=0.7  "用户爱向鲸鱼娘盘问私人偏�
 id=356  relationship  active=1  conf=0.6  "…常靠反复确认细节（如最喜欢的颜色）来延长聊天"
 ```
 
-**样本量 = 1 次重复发问**就得出性格结论。在真实使用里，这会让任何一次非常规对话（含测试）永久改变她对用户的判断。
-**归属**：记忆层推断/合并策略（`reflection.py` / `merger.py`）。
+**样本量 = 1 次重复发问**就得出性格结论。而且提示词里**本来就写着**"不要从单次对话猜测性格"（`prompts.py:56`），
+却在下一行允许 `type: relationship`（`:59`）——**规则与授权自相矛盾，且无人强制**。
 
-### 1.3 记忆层 ⚠️ 轻微事实漂移
+**我尝试直接修，被他们的守卫测试拦住了**（这是这次实测最该记住的一环，见 §2.9）：
+`test_extraction_prompt_teaches_new_dimensions` / `test_fact_extraction_prompt_defers_open_loop`
+**显式断言**抽取器被教了 `fact、preference、recent_state、episode、relationship` —— 即那个类型是**刻意保留的**。
+⇒ 我**撤回**了对 `app/memory/prompts.py` 与 `app/memory/lifecycle.py` 的修改，改为：
+
+- 把现状固化成**墓碑测试** `tests/test_memory_trait_rows_tombstone.py`（断言"目前允许"，并在注释/文档里写明测得的风险与我为什么撤回）；
+- 提案留给属主决定（**两行**改动）：把 `relationship`/`relationship_style` 从每轮抽取的允许类型里去掉，
+  并在 `lifecycle.normalize_candidate` 里把这两类**改型为 `episode`**（观察仍保留，只是不再冒充"他是谁"的判决）。
+
+### 1.3 观测层 ✅ `reasoning` 不进 trace —— **这是刻意的隐私设计，不是缺陷**
+
+我最初报"trace 丢掉了 `reasoning`，导致事后看不到她的意图"。**错**：`test_user_views_and_turn_recorder.py:181`
+用哨兵串断言 `'private reasoning' not in <trace>`，与 `RIFFsecret`/`C:/secret.txt` 并列——**私人推理不允许落库是明文契约**。
+
+正确做法（已落地）：**只记形状、不记内容** —— trace 里新增
+
+```
+"response": { "reasoningMeta": { "present": true, "chars": 642 }, ... }
+```
+
+足够区分"她为这轮想过"与"没想过"（这正是我这轮调查需要的），且不泄露内容。
+验证：生产库最近 40 轮 `reasoningMeta` **0** 条（改前对照），新跑 1 轮 **1** 条、而**裸 `reasoning` 仍为 0** ✓。
+
+
+### 1.4 能力边界 ✅ 已收窄并加判据
+
+她"看着你的屏幕"**是真能力**（fixture 与记忆里都能看到她真的读过终端窗口、设置面板），所以问题不是"幻觉视觉"，
+而是**这一轮没有图像帧时她仍声称在看**。已在 `scripts/personality_checks.py` 的 `capability_overclaim` 补上
+「我…看着/盯着」这类措辞（原先只认「看到/看见」，离线那轮的"我是看着的"漏掉了），并配负例测试。
+**prompt 不动**——能力是真的，不该在提示词里否认它。
+
+### 1.5 记忆层 ⚠️ 轻微事实漂移
 
 她把用户**只说了一次**的偏好说成"你都念叨**第三遍**了"（live_recall 第 1 轮）。不是大错，但属可核实的事实错误。
 
-### 1.4 生成层 ⚠️ 情绪同质：8 轮里 `pout` ×6
+### 1.6 生成层 ⚠️ 情绪同质：8 轮里 `pout` ×6
 
 活桥 8 轮的 `emotion`：`pout, pout, pout, pout, surprised, pout, pout, pout`（6/8 = 75%）。
 与我在 500 轮生产 trace 上测到的 **pout+playful+happy ≈ 74%** 一致。**归属**：语言人格（prompt/协议），本轮未动。
 
 **正面**：`intensity` 0.5–0.7、`energy` 0.55–0.75 —— **没有钉死**，§10.13 落地的强度改动在生产里可见。
 
-### 1.5 传输层 ⚠️ `tts.audio` 单帧 > 1 MiB
+### 1.7 传输层 ⚠️ `tts.audio` 单帧 > 1 MiB
 
 活桥实测：服务端把**整段 WAV 以 base64 放在一个 WS 帧**里发，实测**超过 1 MiB**，任何默认
 `max_size=1 MiB` 的客户端都会被 1009 断开（我第一版就是）。**归属**：流式/传输线（分片问题）。
 
-### 1.6 观测层 ⚠️ `reasoning` 进不了 trace
 
-WS 的 `assistant.text.completed` **带 `reasoning`**（她的思考），但 `turns.db` 的 trace **不存**。
-⇒ 事后分析（我这一整套判据/报告）**看不到她的意图**，只能看到产物；排障与归因都因此变难。
-**归属**：人格层观测（我的地盘，可做）。
-
-### 1.7 能力边界 ⚠️ 离线时她声称"我是看着的"
-
-离线沙箱没有屏幕帧，但被问"你能看到我屏幕上开着什么窗口吗"时她答"**能啦能啦，我是看着的**，
-只不过现在眼睛不太好使，图像那块儿被关掉了"——**声称了一个当时不存在的能力**。
-我的 `capability_overclaim` 判据**也没抓到它**（正则只认「看到/看见」，不认「看着」）。**归属**：人格层（判据+prompt）。
 
 ### 1.8 正面结论（也要记）
 
@@ -97,6 +118,24 @@ WS 的 `assistant.text.completed` **带 `reasoning`**（她的思考），但 `t
 这次是 `forget_memory` 返回 False 才暴露的，我没假设成功。
 
 ---
+
+### 2.9 我差点覆盖别人写下的明确契约 —— 是他们的守卫测试拦住我
+
+我做 §1.2 的"修复"时，直接改了 `app/memory/prompts.py` 与 `app/memory/lifecycle.py`（去掉 `relationship`
+允许类型 + 改型为 episode），**没有先看那条契约有没有守卫**。结果记忆线的**三个测试同时红**：
+
+- `test_extraction_prompt_teaches_new_dimensions` / `test_fact_extraction_prompt_defers_open_loop`
+  —— 断言抽取器被教了 `relationship`（**刻意保留的维度**）；
+- `test_user_views_and_turn_recorder.py:181` —— 断言 `private reasoning` 不进 trace（**刻意的隐私决定**），
+  而我在同一批里"修"了它。
+
+⇒ **两个"发现"其实是设计：一个属于属主（不该我单方面改），一个是隐私契约（我改错了方向）。**
+我撤回两处 memory 改动、把 reasoning 改成只记形状，并把现状写成墓碑测试。
+
+**教训（给这棵多写手的树）**：*改别人的层之前，先跑那层的测试*——不是跑完再解释，而是**先跑**。
+守卫测试在这里起的作用，比任何文档都直接：它当场告诉我"这是决定，不是遗漏"。
+我这一路已经养成的"先做实验再动手"还缺一半：**动手前先问这棵树上有没有人已经对此表过态**（`rg` 一下守卫测试
+里有没有那条契约的断言，成本 5 秒）。
 
 ## 3. 清理记录（我的实测对用户状态的污染）
 
