@@ -153,8 +153,19 @@
 |---|---|---|
 | `docs/memory-personality-audit-2026-09-10.md` | 83,120 B | 记忆层那一轮的**方法样板**：怎么用真实日志建立基线、怎么避免自证式度量。§16.3（:1255「我踩的四个坑」）、§8.3（:389 哨兵实验）必读 |
 | `docs/performance-recipes-sop.md` | 12,706 B | 表演侧**当前有效**的 SOP：配方、场景、阈值、§7 防镜像漂移硬规则 |
+| **`docs/live2d-liveliness-optimization-plan-2026-09-12.md`** | **23,423 B（2026-09-12 17:22，仍在更新）** | ⚠️ **表演侧另一条并行工作线的真机诊断计划**（作者自署"DSH 会话 deepseek-flash"）。它带着**本文件没有的真机账本**：空演率 **73.7%**（段级无 motionPlan）、intensity 中位 **0.500**、energy 恰 0.5 = **50%**、emotion 三值占 74%、语段中位 6.66s；并新增两处我没追的代码证据——`app/transport/emitter.py:99` 投影时 `key != "motionPlan"` 显式排除、`:119-120` 的回填条件恒假 ⇒ **前端收到的 motionPlan 恒 null**。它还指出探针是**假绿灯**（默认 prompt 自带逼表演指令 + 唯一身体断言量的是死通道）。**它是"待用户批准的计划"，未改代码。** |
 | `app/runtime/prompt_compiler.py` | — | 语言人格的装配点（见 §6） |
 | `frontend/src/character/performance-pipeline-harness.ts` | 295 行 | B 线的确定性入口（见 §6） |
+
+> ⚠️ **引用是不对称的（2026-09-12 17:2x 本线收尾时才发现）**：上面那份 liveliness 计划把
+> `docs/performance-visual-review-queue.md`（**本线产出**）列为前置阅读，正文多处引用"前一位 agent 的裁决/实测教训"（=本线），
+> 而**本文件在发现它之前对它 0 引用**。⇒ **读它的数字去对账，别只读本文。** 两边的 intensity/energy 钉死率是在**不同窗口**上量的
+> （它 177 轮 / 本线 487 轮），未对账。
+>
+> ⚠️ **知识还分散在第二个记忆库里**：`C:\Users\LENOVO\.zcode\cli\memories\projects\ai-<hash>\memory\`
+> （含 `live2d-layer-review-2026-09-09.md`、`neuro-liveliness-benchmark.md`、`diagnostics-ground-truth-paths.md`），
+> **与 dsh-memento 不是同一个库**。⇒ 本层的知识至少有三处落点：仓库文档、dsh-memento、zcode 记忆库。
+> 只查一处就会漏（本文件这一节就是漏过一次的产物）。
 
 ### 3.2 对账表（这 9 份互相重叠，**文档不是证据**）
 
