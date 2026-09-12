@@ -1,0 +1,59 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_3f5f9807-e1e9-48da-9f07-d6ddc5805807",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1788353069.06175,
+    "expects": "self_near_repeat",
+    "context": {
+      "previousReply": "哈哈，橘猫嘛，俗话说十个橘猫九个胖，剩下那个特别胖！能趴成盘子说明人家已经修炼到满级啦，这不叫肥，这叫富态～",
+      "recentReplies": [
+        "啊——哦——伊——！怎么样，我的口型够不够夸张呀？",
+        "哼、突然就夸我，人家会不好意思的啦…… ……不过既然主人说好看，那下次练习我就再夸张一点点好啦。",
+        "哈哈，橘猫嘛，俗话说十个橘猫九个胖，剩下那个特别胖！能趴成盘子说明人家已经修炼到满级啦，这不叫肥，这叫富态～"
+      ]
+    }
+  },
+  "input": {
+    "text": "新版本测试：跟你说我今天看到一只超肥的橘猫，趴在路边像个盘子！",
+    "inputMode": "text",
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "哈哈，这橘猫的事你都说第二遍啦！不过没关系，十个橘猫九个胖，趴成个盘子也算基本操作了。",
+    "segments": [
+      {
+        "text": "哈哈，这橘猫的事你都说第二遍啦！不过没关系，十个橘猫九个胖，趴成个盘子也算基本操作了。",
+        "emotion": "playful",
+        "behavior": "laugh",
+        "attention": "user",
+        "energy": 0.6,
+        "intensity": 0.6,
+        "contextTags": []
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "playful",
+    "leak": null,
+    "behavior": "laugh",
+    "attention": "user",
+    "energy": 0.6,
+    "intensity": 0.6,
+    "contextTags": []
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": []
+}

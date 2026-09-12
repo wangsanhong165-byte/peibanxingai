@@ -1,44 +1,52 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "turn_20630e63-ef6d-4712-8513-36130b884eea",
+    "turnId": "2cb8d6c07d8b409db070eee5b8e5f32c",
     "phase": "completed",
-    "origin": "user",
-    "createdAt": 1787562500.1339567,
-    "expects": "inert_context_tags"
+    "origin": "initiative",
+    "createdAt": 1787564199.3058875,
+    "expects": "inert_context_tags",
+    "context": {
+      "previousReply": "谢谢你这么夸我，我都有点不好意思了。",
+      "recentReplies": [
+        "谢谢你这么夸我，我都有点不好意思了。"
+      ]
+    }
   },
   "input": {
-    "text": "请用一句自然中文庆祝这个特别好的消息，表现出非常强烈而真诚的高兴，不要描述动作。",
+    "text": "[主动对话 - 发起对话的缘由]\n要提及的话题: 用户当前与Alice进行一个故事角色扮演，故事涉及小女孩角色，Alice等待用户提供完整故事以继续\n\n规则:\n- 自然说话，像你自己想说的那样\n- 不要提到系统提示或'被激活'\n- 1-2句话，温暖自然\n- 用标准双语 JSON 格式输出",
     "inputMode": null,
     "visual": {
       "hasVisionInput": false
     }
   },
   "response": {
-    "text": "太好了，真的太好了，我高兴得心都要飞出来了，这消息简直让我整个人都亮堂起来！",
+    "text": "那个小女孩的故事还悬着呢，你想好要从哪儿接着讲了吗？我这边随时都能往下写。",
     "segments": [
       {
-        "text": "太好了，真的太好了，我高兴得心都要飞出来了，这消息简直让我整个人都亮堂起来！",
-        "emotion": "joyful",
+        "text": "那个小女孩的故事还悬着呢，你想好要从哪儿接着讲了吗？我这边随时都能往下写。",
+        "emotion": "neutral",
         "behavior": "speak",
         "attention": "user",
-        "energy": 0.9,
-        "intensity": 0.9,
+        "energy": 0.5,
+        "intensity": 0.5,
         "contextTags": [
-          "celebration"
+          "story",
+          "waiting"
         ]
       }
     ]
   },
   "performance": {
-    "emotion": "joyful",
+    "emotion": "neutral",
     "leak": null,
     "behavior": "speak",
     "attention": "user",
-    "energy": 0.9,
-    "intensity": 1.0,
+    "energy": 0.5,
+    "intensity": 0.45,
     "contextTags": [
-      "celebration"
+      "story",
+      "waiting"
     ]
   },
   "memory": {

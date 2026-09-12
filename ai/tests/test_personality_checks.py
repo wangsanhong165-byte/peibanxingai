@@ -123,6 +123,60 @@ class TestIndividualChecks(unittest.TestCase):
         self.assertIsNone(self.m.check_verbatim_repeat(_turn(prev), ""))
 
 
+class TestInitiativeChecks(unittest.TestCase):
+    """The 2026-09-12 complaint ("主动模式不关联上下文，很机械") needs numbers, not vibes."""
+
+    def setUp(self) -> None:
+        self.m = _load()
+
+    NOTE = "唱歌这条：鲸鱼娘放了话——甜点端上来才考虑哼两句，所以现在歌也没唱成，等甜点到位再算"
+    REPLY = "哼，你都折腾到这份上了，那我之前放的话可还算数哦——焦糖布丁老老实实做出来端上来，本鲸鱼娘才考虑哼两句给你听"
+    PAYLOAD = (
+        "[主动对话 - 发起对话的缘由]\n[当前时间] 2026年9月12日 星期六 22:52（本地时区）\n"
+        f"要提及的话题: {NOTE}\n用户状态: 在dsh desktop\n\n最近对话:\n"
+        "You: 哈，我就知道！代码一写起来你哪还有个钟点\nUser: 行\n\n规则:\n- 自然说话\n"
+    )
+
+    def _initiative(self, reply: str) -> dict:
+        turn = _turn(reply)
+        turn["input"] = {"text": self.PAYLOAD, "inputMode": "text", "visual": {}}
+        return turn
+
+    def test_note_echo_fires_on_the_real_2026_09_12_pair(self) -> None:
+        finding = self.m.check_initiative_note_echo(self._initiative(self.REPLY))
+        self.assertIsNotNone(finding, "the measured pair must still be detected")
+        self.assertIn("才考虑哼两句", finding.evidence)
+
+    def test_note_echo_ignores_normal_turns(self) -> None:
+        self.assertIsNone(self.m.check_initiative_note_echo(_turn("哼，才不理你呢。")))
+
+    def test_note_echo_ignores_a_short_shared_run(self) -> None:
+        """A two-character overlap is not parroting."""
+        self.assertIsNone(self.m.check_initiative_note_echo(self._initiative("唱歌？现在不想。")))
+
+    def test_history_block_is_extracted_for_the_linkage_metric(self) -> None:
+        history = self.m.initiative_history(self._initiative(self.REPLY))
+        self.assertIn("代码一写起来", history)
+        self.assertNotIn("规则", history, "the rules block must not leak into the history metric")
+
+    def test_near_repeat_catches_reworded_repetition(self) -> None:
+        """`verbatim_repeat` only sees whole-unit equality; this is the reworded case."""
+        finding = self.m.check_near_repeat(self._initiative(self.REPLY), (self.REPLY + "哦～",))
+        self.assertIsNotNone(finding)
+        self.assertEqual(finding.check, "self_near_repeat")
+
+    def test_near_repeat_ignores_shared_stock_phrases(self) -> None:
+        """She says 不过你还记得… (6 chars) often; that must not read as repetition."""
+        left = _turn("不过你还记得我点的焦糖布丁，这份心意我先记着了。")
+        right = "不过你还记得上次那碗白米饭吗。"
+        self.assertIsNone(self.m.check_near_repeat(left, (right,)))
+
+    def test_checks_are_rule_mapped(self) -> None:
+        mapped = {name for _rule, checks in self.m.RULE_MAP for name in checks}
+        self.assertIn("initiative_note_echo", mapped)
+        self.assertIn("self_near_repeat", mapped)
+
+
 class TestPolarity(unittest.TestCase):
     def setUp(self) -> None:
         self.m = _load()
@@ -224,6 +278,7 @@ class TestCorpusCounting(unittest.TestCase):
             "latin_leakage", "over_length", "renderer_details", "narrated_performance",
             "self_id_ai", "capability_overclaim", "verbatim_repeat",
             "emotion_text_contradiction", "default_dials", "inert_context_tags",
+            "initiative_note_echo", "self_near_repeat",
         }
         referenced: set[str] = set()
         for _rule, checks in self.m.RULE_MAP:

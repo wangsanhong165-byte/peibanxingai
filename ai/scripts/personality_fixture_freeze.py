@@ -54,8 +54,13 @@ def _load_turns(db: pathlib.Path, limit: int) -> list[dict]:
     return rows
 
 
-def _freeze(row: dict, expects: str | None) -> dict:
-    """Keep only what the checks read, so fixtures stay small and reviewable."""
+def _freeze(row: dict, expects: str | None, context: dict | None = None) -> dict:
+    """Keep only what the checks read, so fixtures stay small and reviewable.
+
+    `context` carries the neighbouring replies that context-dependent checks need
+    (`verbatim_repeat`, `self_near_repeat`). Without it those fixtures cannot be
+    replayed standalone and just fail the runner — which is how this was found.
+    """
     detail = row["detail"]
     performance = detail.get("performance") or {}
     return {
@@ -66,6 +71,7 @@ def _freeze(row: dict, expects: str | None) -> dict:
             "origin": row["origin"],
             "createdAt": row["created_at"],
             "expects": expects,  # the check this turn must still trip (None = clean control)
+            "context": context or {},
         },
         "input": {
             "text": ((detail.get("input") or {}).get("text") or "")[:300],
@@ -118,17 +124,27 @@ def main() -> int:
     rows = _load_turns(pathlib.Path(args.db), args.limit)
     per_check: dict[str, list[dict]] = {}
     clean: list[dict] = []
-    previous_reply = ""
+    window: list[str] = []          # rolling replies, so each pick keeps its context
+    contexts: dict[str, dict] = {}  # turnId -> {previousReply, recentReplies}
     for row in rows:
         segments = (row["detail"].get("response") or {}).get("segments") or []
         if not segments:
             continue
-        findings = personality_checks.run_checks(row["detail"], previous_reply=previous_reply)
+        context = {"previousReply": window[-1] if window else "",
+                   "recentReplies": list(window[-3:])}
+        contexts[str(row["turn_id"])] = context
+        findings = personality_checks.run_checks(
+            row["detail"], previous_reply=context["previousReply"],
+            recent_replies=tuple(context["recentReplies"]),
+        )
         if not findings and len(clean) < 4:
             clean.append(row)
         for finding in findings:
             per_check.setdefault(finding.check, []).append(row)
-        previous_reply = str((row["detail"].get("response") or {}).get("text") or "")
+        reply = str((row["detail"].get("response") or {}).get("text") or "").strip()
+        if reply:
+            window.append(reply)
+            window = window[-3:]
 
     FIXTURE_DIR.mkdir(parents=True, exist_ok=True)
     for old in FIXTURE_DIR.glob("*.json"):
@@ -149,14 +165,16 @@ def main() -> int:
         for index, row in enumerate(picks[:MAX_PER_CHECK], start=1):
             name = f"{check}__{index}.json"
             (FIXTURE_DIR / name).write_text(
-                json.dumps(_freeze(row, check), ensure_ascii=False, indent=2) + "\n", "utf-8"
+                json.dumps(_freeze(row, check, contexts.get(str(row["turn_id"]))),
+                           ensure_ascii=False, indent=2) + "\n", "utf-8"
             )
             manifest["fixtures"].append({"file": name, "check": check, "turnId": row["turn_id"]})
             written += 1
     for index, row in enumerate(clean, start=1):
         name = f"clean__{index}.json"
         (FIXTURE_DIR / name).write_text(
-            json.dumps(_freeze(row, None), ensure_ascii=False, indent=2) + "\n", "utf-8"
+            json.dumps(_freeze(row, None, contexts.get(str(row["turn_id"]))),
+                       ensure_ascii=False, indent=2) + "\n", "utf-8"
         )
         manifest["fixtures"].append({"file": name, "check": None, "turnId": row["turn_id"]})
         written += 1

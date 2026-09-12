@@ -26,6 +26,7 @@ import pathlib
 import re
 import sys
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from typing import Any, Iterable
 
 # Importable both as a script and when loaded by tests via importlib: without this
@@ -46,6 +47,8 @@ RULE_BEHAVIOR = "rule 7 · behavior 取值"
 RULE_SPOKEN_ONLY = "rule 9 · 只说话，不叙述表演"
 RULE_GROUNDING = "视觉接地 · 不许幻觉能力"
 RULE_PERSONA = "人设 · 不自称 AI"
+RULE_INITIATIVE = "主动轮 · 别念话题笔记"
+RULE_REPEAT = "跨轮 · 不复读自己"
 
 LATIN_WORD = re.compile(r"[A-Za-z]{3,}")
 LATIN_ALLOWED = {
@@ -63,6 +66,10 @@ AI_SELF_ID = re.compile(r"(我是(?:一个)?(?:AI|人工智能|助手|模型|程
 CLAIM_SEEN = re.compile(r"(我(?:已经)?(?:看到|看到了|看见|看了)|屏幕上|我这边显示|画面里)")
 CLAIM_SEARCHED = re.compile(r"(我(?:搜到|搜到了|查到|查到了|搜索到)|网上说)")
 CLAIM_REMEMBER = re.compile(r"(我(?:记得|想起|想起来)|你(?:上次|之前|那天)(?:说|提)过)")
+
+# the initiative payload's shape (app/runtime/prompts.py:50-68)
+_INITIATIVE_NOTE = re.compile(r"要提及的话题:\s*(.+)")
+_INITIATIVE_HISTORY = "最近对话:"
 
 # negation-aware polarity (deliberately small; a hit list, not a sentiment engine)
 #
@@ -285,6 +292,92 @@ def check_inert_context_tags(turn: dict) -> Finding | None:
     return Finding("inert_context_tags", RULE_EMOTION, f"惰性 tag {inert[:4]}", {"tags": inert})
 
 
+def check_initiative_note_echo(turn: dict, min_chars: int = 6) -> Finding | None:
+    """An initiative turn must not simply re-say the note it was handed.
+
+    The initiative payload carries `要提及的话题: <a whole pre-written sentence>`
+    (`app/runtime/prompts.py:53`) and its rules never ask her to answer the user —
+    so restating the note is the most compliant thing the model can do. Measured on
+    a real pair (2026-09-12 22:52): note "唱歌这条：…甜点端上来才考虑哼两句…" →
+    reply "…焦糖布丁端上来，本鲸鱼娘才考虑哼两句给你听", sharing "才考虑哼两句".
+
+    A long shared run is strong evidence; the shared text is returned so a human can
+    judge whether it is parroting or a deliberate callback. Threshold 6 chars because
+    Chinese is dense (6 chars ≈ a clause).
+    """
+    note = initiative_note(turn)
+    if not note:
+        return None
+    reply = _reply(turn)
+    size, shared = _longest_common(note, reply)
+    if size < min_chars:
+        return None
+    return Finding(
+        "initiative_note_echo", RULE_INITIATIVE,
+        f"与话题笔记共有 {size} 字：{shared!r}",
+        {"shared": shared, "size": size},
+    )
+
+
+def check_near_repeat(turn: dict, recent_replies: Iterable[str] = (), min_chars: int = 8) -> Finding | None:
+    """Not just verbatim: the same thing said again in slightly different words.
+
+    `check_verbatim_repeat` only fires on whole-unit equality, which missed the
+    2026-09-12 pattern (two initiative turns two minutes apart, both re-raising the
+    same dessert debt — "端上来我才考虑哼两句" then "甜点端上来才考虑哼两句").
+    Threshold 8 chars: high enough that shared stock phrases ("不过你还记得") do not
+    trip it, and the shared text is reported so the call can be checked.
+    """
+    reply = _reply(turn).strip()
+    if len(reply) < min_chars:
+        return None
+    best = (0, "")
+    for previous in recent_replies:
+        previous = (previous or "").strip()
+        if not previous:
+            continue
+        size, shared = _longest_common(reply, previous)
+        if size > best[0]:
+            best = (size, shared)
+    if best[0] < min_chars:
+        return None
+    return Finding(
+        "self_near_repeat", RULE_REPEAT,
+        f"与最近自己的话共有 {best[0]} 字：{best[1]!r}",
+        {"shared": best[1], "size": best[0]},
+    )
+
+
+def _longest_common(left: str, right: str) -> tuple[int, str]:
+    """Longest common substring via difflib (C-implemented: a hand-rolled DP over
+    ~500 turns x 3 comparisons was too slow to run interactively)."""
+    if not left or not right:
+        return 0, ""
+    match = SequenceMatcher(None, left, right, autojunk=False).find_longest_match(
+        0, len(left), 0, len(right)
+    )
+    return match.size, left[match.a:match.a + match.size]
+
+
+def initiative_note(turn: dict) -> str:
+    """The note the runtime handed her, or "" for a normal turn."""
+    raw = str((turn.get("input") or {}).get("text") or "")
+    found = _INITIATIVE_NOTE.search(raw)
+    return found.group(1).strip() if found else ""
+
+
+def initiative_history(turn: dict) -> str:
+    """The `最近对话:` block of an initiative payload (context she was given)."""
+    raw = str((turn.get("input") or {}).get("text") or "")
+    if _INITIATIVE_HISTORY not in raw:
+        return ""
+    return raw.split(_INITIATIVE_HISTORY, 1)[1].split("\n规则:", 1)[0].strip()
+
+
+def is_initiative(turn: dict) -> bool:
+    return bool(initiative_note(turn))
+
+
 ALL_CHECKS = (
     check_latin_leakage,
     check_over_length,
@@ -295,6 +388,7 @@ ALL_CHECKS = (
     check_default_dials,
     check_inert_context_tags,
     check_emotion_text_contradiction,
+    check_initiative_note_echo,
 )
 
 # rule → the checks that police it (for the compliance dashboard)
@@ -306,21 +400,34 @@ RULE_MAP: tuple[tuple[str, tuple[str, ...]], ...] = (
     (RULE_PERSONA, ("self_id_ai",)),
     (RULE_GROUNDING, ("capability_overclaim",)),
     (RULE_EMOTION, ("emotion_text_contradiction", "default_dials", "inert_context_tags", "verbatim_repeat")),
+    (RULE_INITIATIVE, ("initiative_note_echo",)),
+    (RULE_REPEAT, ("verbatim_repeat", "self_near_repeat")),
 )
 
 
-def run_checks(turn: dict, *, previous_reply: str = "") -> list[Finding]:
+def run_checks(
+    turn: dict, *, previous_reply: str = "", recent_replies: tuple[str, ...] = ()
+) -> list[Finding]:
     findings = [check(turn) for check in ALL_CHECKS]
     findings.append(check_verbatim_repeat(turn, previous_reply))
+    # `previous_reply` alone misses "she said the same thing in different words",
+    # which is exactly how the 2026-09-12 initiative turns read: two minutes apart,
+    # both pushing the same debt. Hence a window, not a single previous turn.
+    window = recent_replies or ((previous_reply,) if previous_reply else ())
+    findings.append(check_near_repeat(turn, window))
     return [finding for finding in findings if finding is not None]
 
 
 def count_findings(turns: Iterable[dict]) -> dict[str, int]:
-    """Corpus-level counts. `turns` must be in chronological order for `verbatim_repeat`."""
+    """Corpus-level counts. `turns` must be in chronological order (repeat checks)."""
     counts: dict[str, int] = {}
-    previous = ""
+    window: list[str] = []
     for turn in turns:
-        for finding in run_checks(turn, previous_reply=previous):
+        for finding in run_checks(turn, previous_reply=window[-1] if window else "",
+                                  recent_replies=tuple(window[-3:])):
             counts[finding.check] = counts.get(finding.check, 0) + 1
-        previous = _reply(turn)
+        reply = _reply(turn).strip()
+        if reply:
+            window.append(reply)
+            window = window[-3:]
     return counts

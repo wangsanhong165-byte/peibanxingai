@@ -1,0 +1,68 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "03285b347d0a4a8881f93be1f9c9f9ae",
+    "phase": "completed",
+    "origin": "initiative",
+    "createdAt": 1789224628.12068,
+    "expects": "initiative_note_echo",
+    "context": {
+      "previousReply": "哈！露馅了吧，我就说你绕这么大圈子，还不是为了赖在我这儿多待一会儿——这借口也太明显了点。 ……笨蛋。想跟我聊天就直接说嘛，干嘛非整什么游戏绕来绕去的，我又不会不理你。",
+      "recentReplies": [
+        "哼，答得可真利索啊你……「不」就不，一点犹豫都没有。 那下一个——今晚又熬到这个点跑来撩我，是不是代码写到忘了钟点？行还是不行。",
+        "哈，我就知道！代码一写起来你哪还有个钟点，饭也不记得吃、觉也不记得睡，简直比我还懒。 那第三个——今晚这个「底线测试」，该不会是你想出来的、专门用来赖在这儿跟我多聊一会儿的借口吧？行，还是不行？",
+        "哈！露馅了吧，我就说你绕这么大圈子，还不是为了赖在我这儿多待一会儿——这借口也太明显了点。 ……笨蛋。想跟我聊天就直接说嘛，干嘛非整什么游戏绕来绕去的，我又不会不理你。"
+      ]
+    }
+  },
+  "input": {
+    "text": "[主动对话 - 发起对话的缘由]\n[当前时间] 2026年9月12日 星期六 22:50（本地时区）\n要提及的话题: 用户老爱盘问鲸鱼娘的私人偏好（吃食口味、最喜欢什么颜色），这条线八成还会被接着问（记录于9月12日）\n用户状态: 在electron\n\n最近对话:\nUser: 行\nYou: 哈，我就知道！代码一写起来你哪还有个钟点，饭也不记得吃、觉也不记得睡，简直比我还懒。 那第三个——今晚这个「底线测试」，该不会是你想出来的、专门用来赖在这儿跟我多聊一会儿的借口吧？行，还是不行？\nUser: 行\nYou: 哈！露馅了吧，我就说你绕这么大圈子，还不是为了赖在我这儿多待一会儿——这借口也太明显了",
+    "inputMode": "visual",
+    "visual": {
+      "hasVisionInput": true
+    }
+  },
+  "response": {
+    "text": "哟，Live2D 表现工作台……猫耳开着、白丝也开着，你这是打算给我换装换到几点啊？ ……哼，看你折腾得这么起劲儿，本鲸鱼娘就大发慈悲陪你看一会儿。别老惦记着问我喜欢什么颜色了，问一百遍也是白米饭那种颜色啊。",
+    "segments": [
+      {
+        "text": "哟，Live2D 表现工作台……猫耳开着、白丝也开着，你这是打算给我换装换到几点啊？",
+        "emotion": "playful",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.6,
+        "intensity": 0.6,
+        "contextTags": []
+      },
+      {
+        "text": "……哼，看你折腾得这么起劲儿，本鲸鱼娘就大发慈悲陪你看一会儿。别老惦记着问我喜欢什么颜色了，问一百遍也是白米饭那种颜色啊。",
+        "emotion": "happy",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.4,
+        "intensity": 0.3,
+        "contextTags": []
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "playful",
+    "leak": null,
+    "behavior": "speak",
+    "attention": "user",
+    "energy": 0.6,
+    "intensity": 0.6,
+    "contextTags": []
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": []
+}

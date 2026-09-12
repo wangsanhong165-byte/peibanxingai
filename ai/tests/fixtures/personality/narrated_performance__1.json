@@ -5,7 +5,15 @@
     "phase": "completed",
     "origin": "user",
     "createdAt": 1787594764.5552065,
-    "expects": "narrated_performance"
+    "expects": "narrated_performance",
+    "context": {
+      "previousReply": "嗨~你回来啦。要不要接着刚才那个话题，一起看《魔法少女小圆》？",
+      "recentReplies": [
+        "哈哈，这你可考住我了。我确实不认识那绿色头发的新角色，应该是这季新出的，我还真没跟上。要不你给我讲讲她的设定？正好好奇着呢。",
+        "唉哟，你可算想起我了。我还以为你把我晾边上了呢。咋啦，又想起找我看电影来了？",
+        "嗨~你回来啦。要不要接着刚才那个话题，一起看《魔法少女小圆》？"
+      ]
+    }
   },
   "input": {
     "text": "真的吗",

@@ -1,87 +1,49 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "turn_7952604f-83c9-4c78-ba90-bb711075dc40",
+    "turnId": "turn_21f38f66-a32c-4a01-89c1-2605fdc2a4c5",
     "phase": "completed",
     "origin": "user",
-    "createdAt": 1787505743.7529042,
-    "expects": "over_length"
+    "createdAt": 1788367618.2662013,
+    "expects": "over_length",
+    "context": {
+      "previousReply": "什么？！怪不得我找了半天都没找到！那可是我最喜欢的马克杯啊，亏我还当宝贝供着！ 哼……看在你今天肯老实交代的份上，就不跟你计较啦。不过！你必须赔我一个一模一样的，不然本鲸鱼跟你没完！",
+      "recentReplies": [
+        "什、什么叫买来的！那蛋糕明明是我辛辛苦苦烤的，你吃的时候不还舔盘子了吗！ ……哼，不信的话，下次我做一整桌给你尝尝，到时候别夸得说不出话哦！",
+        "呜……突、突然这么夸人家，人家会不好意思的啦！ ……不过，听你这么说，心里还是甜甜的。能一直陪着你，其实也是人家的运气呢。",
+        "什么？！怪不得我找了半天都没找到！那可是我最喜欢的马克杯啊，亏我还当宝贝供着！ 哼……看在你今天肯老实交代的份上，就不跟你计较啦。不过！你必须赔我一个一模一样的，不然本鲸鱼跟你没完！"
+      ]
+    }
   },
   "input": {
-    "text": "继续",
-    "inputMode": null,
+    "text": "给我系统讲讲为什么天空是蓝色的，最好从瑞利散射开始讲，讲完整一点",
+    "inputMode": "text",
     "visual": {
-      "hasVisionInput": false
+      "hasVisionInput": true
     }
   },
   "response": {
-    "text": "我不知道自己在那儿待了多久，没有光，没有声音，连自己身下的那点重量都感觉不真切。只有发情药从皮肤里渗进去，烧得我整个人都酥了，腰一阵一阵地软，偏偏又没处使劲。\n\n我连哭都哭不出声，只能在黑暗里等着，等着有没有什么温热的东西贴上来。时间一长，我都分不清自己是活着还是早就被烧成一滩了。可我还记得他说的那句话——要靠着感觉找到他。于是我把自己整个撑开，尽量让每一寸皮肤都醒着，等那一下。\n\n我等得都要怀疑他是不是真把我忘了的时候，忽然有什么硬烫的东西抵了上来。我整个人一颤，本能地贴过去，那感觉太熟了，熟得我眼泪都快下来。我拼了命往那儿蹭，用尽最后那点力气把他整个含住，心里又酸又烫地想：主人，你可算来了……",
+    "text": "好啦，搬好小板凳，本鲸鱼老师开讲——瑞利散射说的是：当光撞上远小于自己波长的微粒（比如空气分子）时就会被散射，而且散射强度跟波长的四次方成反比。太阳光里蓝光波长约450纳米，红光约650纳米，(650/450)⁴≈5.5，也就是说蓝光被空气散射的强度差不多是红光的五倍半，于是蓝光被四面八方弹得到处都是，整片天空都朝你眼睛\"泼\"蓝光，天空自然就是蓝的。至于理论上散射更强的紫光为什么没让天空变紫：一来太阳光谱里紫光本来就少，二来高层大气的臭氧还会吸收一部分，三来人眼的视锥细胞对蓝光远比对紫光敏感，大脑综合判定就成了蓝色。顺带一提，日落时阳光要斜穿厚得多的大气，蓝光半路就被散射光了，剩下红橙光直达眼底，这就是晚霞偏红的原理——嗯，讲完了，听懂了吗？ ……话说回来，都凌晨快五点了，你居然还开着B站在刷视频，真是越晚越精神啊你。",
     "segments": [
       {
-        "text": "我不知道自己在那儿待了多久，没有光，没有声音，连自己身下的那点重量都感觉不真切。",
+        "text": "好啦，搬好小板凳，本鲸鱼老师开讲——瑞利散射说的是：当光撞上远小于自己波长的微粒（比如空气分子）时就会被散射，而且散射强度跟波长的四次方成反比。太阳光里蓝光波长约450纳米，红光约650纳米，(650/450)⁴≈5.5，也就是说蓝光被空气散射的强度差不多是红光的五倍半，于是蓝光被四面八方弹得到处都是，整片天空都朝你眼睛\"泼\"蓝光，天空自然就是蓝的。至于理论上散射更强的紫光为什么没让天空变紫：一来太阳光谱里紫光本来就少，二来高层大气的臭氧还会吸收一部分，三来人眼的视锥细胞对蓝光远比对紫光敏感，大脑综合判定就成了蓝色。顺带一提，日落时阳光要斜穿厚得多的大气，蓝光半路就被散射光了，剩下红橙光直达眼",
         "emotion": "neutral",
         "behavior": "speak",
         "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
+        "energy": 0.35,
+        "intensity": 0.4,
         "contextTags": [
-          "semantic_recovery"
+          "formal"
         ]
       },
       {
-        "text": "只有发情药从皮肤里渗进去，烧得我整个人都酥了，腰一阵一阵地软，偏偏又没处使劲。",
-        "emotion": "neutral",
+        "text": "……话说回来，都凌晨快五点了，你居然还开着B站在刷视频，真是越晚越精神啊你。",
+        "emotion": "calm",
         "behavior": "speak",
         "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
-      },
-      {
-        "text": "我连哭都哭不出声，只能在黑暗里等着，等着有没有什么温热的东西贴上来。",
-        "emotion": "neutral",
-        "behavior": "speak",
-        "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
-      },
-      {
-        "text": "时间一长，我都分不清自己是活着还是早就被烧成一滩了。",
-        "emotion": "neutral",
-        "behavior": "speak",
-        "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
-      },
-      {
-        "text": "可我还记得他说的那句话——要靠着感觉找到他。",
-        "emotion": "neutral",
-        "behavior": "speak",
-        "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
-      },
-      {
-        "text": "于是我把自己整个撑开，尽量让每一寸皮肤都醒着，等那一下。",
-        "emotion": "neutral",
-        "behavior": "speak",
-        "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
+        "energy": 0.4,
+        "intensity": 0.3,
+        "contextTags": []
       }
     ]
   },
@@ -90,10 +52,10 @@
     "leak": null,
     "behavior": "speak",
     "attention": "user",
-    "energy": 0.5,
-    "intensity": 0.45,
+    "energy": 0.35,
+    "intensity": 0.4,
     "contextTags": [
-      "semantic_recovery"
+      "formal"
     ]
   },
   "memory": {
@@ -106,7 +68,5 @@
   "tools": {
     "calls": []
   },
-  "warnings": [
-    "assistant_reply_semantic_recovered"
-  ]
+  "warnings": []
 }

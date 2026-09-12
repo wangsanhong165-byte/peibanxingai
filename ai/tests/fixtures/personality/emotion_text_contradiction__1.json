@@ -5,7 +5,15 @@
     "phase": "completed",
     "origin": "user",
     "createdAt": 1787588864.6633615,
-    "expects": "emotion_text_contradiction"
+    "expects": "emotion_text_contradiction",
+    "context": {
+      "previousReply": "我猜嘛……你其实就想看我绷着劲儿跟你吵，好玩对吧？不过我可看穿了，你就是闲得慌，想找个人说话罢了。",
+      "recentReplies": [
+        "好啦好啦，不跟你斗嘴了。我看你今天好像心事重重的，是不是有什么想跟我说呀？",
+        "哎呀，我认输还不行嘛！你赢了，我服气。不过说真的，你今天闹腾这么久，到底是想跟我聊天，还是就在这儿逗我玩呀？",
+        "我猜嘛……你其实就想看我绷着劲儿跟你吵，好玩对吧？不过我可看穿了，你就是闲得慌，想找个人说话罢了。"
+      ]
+    }
   },
   "input": {
     "text": "你欺负我，你要和我玩游戏，不然不理你了",

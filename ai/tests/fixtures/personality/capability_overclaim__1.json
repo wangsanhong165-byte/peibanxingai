@@ -5,7 +5,15 @@
     "phase": "completed",
     "origin": "user",
     "createdAt": 1789185038.100577,
-    "expects": "capability_overclaim"
+    "expects": "capability_overclaim",
+    "context": {
+      "previousReply": "哼，现在才想起我来问我好不好呀，一上午都不见人影。 ……算了，我挺好的，就窝着犯困，等着谁来陪我说话呢。",
+      "recentReplies": [
+        "哎，光顾着问东问西，你倒是记得喝口水啊，别又抱着电脑一坐一下午。 ……我是怕你渴着才说的，可不是在关心你哦。",
+        "哼，知道啦，反正你也不会真的去喝水。",
+        "哼，现在才想起我来问我好不好呀，一上午都不见人影。 ……算了，我挺好的，就窝着犯困，等着谁来陪我说话呢。"
+      ]
+    }
   },
   "input": {
     "text": "What do you remember about our recent conversation?",

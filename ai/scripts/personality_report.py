@@ -224,6 +224,7 @@ def render(model: str, rows: list[dict], stats: dict) -> None:
         print(f"  {name:44s} {count:4d}")
 
     _render_defects(rows)
+    _render_initiative(rows)
 
 
 # ── mechanical detectors (② defect taxonomy, ③ rule compliance) ──────────────
@@ -285,6 +286,86 @@ def _render_defects(rows: list[dict]) -> None:
     print("\n== 输出协议规则遵守率（只含可机械判的部分）==")
     for rule, hits, pct in rule_compliance(counts, turns):
         print(f"  {rule:34s} 违反 {hits:4d} 轮  {pct:5.1f}%")
+
+
+def initiative_audit(rows: list[dict]) -> dict:
+    """主动轮体检：节奏 / 复述笔记 / 近重复自己 / 与上文的字面接续。
+
+    起因：用户 2026-09-12 投诉"主动模式似乎不会关联上下文，执行很机械"。当时手上只有
+    贴进对话的 2 轮，而 trace 里有 200 多轮——所以先把靶子量出来，再谈怎么改。
+    """
+    chronological = list(reversed(rows))
+    initiative = [r for r in chronological if personality_checks.is_initiative(r["detail"])]
+    if not initiative:
+        return {"turns": 0}
+
+    times = [r["created_at"] for r in initiative]
+    gaps = sorted(b - a for a, b in zip(times, times[1:]) if b > a)
+
+    def quantile(values: list[float], q: float) -> float:
+        if not values:
+            return 0.0
+        return values[min(len(values) - 1, int(len(values) * q))]
+
+    hours = Counter(datetime.fromtimestamp(t).strftime("%m-%d %H") for t in times)
+
+    note_echo = near_repeat = weak = own_prev = 0
+    linkage: list[int] = []
+    window: list[str] = []
+    prev_initiative_reply = ""
+    for row in chronological:
+        detail = row["detail"]
+        reply = str((detail.get("response") or {}).get("text") or "").strip()
+        if personality_checks.is_initiative(detail):
+            if personality_checks.check_initiative_note_echo(detail):
+                note_echo += 1
+            if personality_checks.check_near_repeat(detail, tuple(window[-3:])):
+                near_repeat += 1
+            history = personality_checks.initiative_history(detail)
+            size, _shared = personality_checks._longest_common(reply, history)
+            linkage.append(size)
+            if size < 4:
+                weak += 1
+            # 自我回声：她被喂的"最近对话"里已经含她自己上一次主动说的话
+            if prev_initiative_reply and prev_initiative_reply[:12] in history:
+                own_prev += 1
+            prev_initiative_reply = reply
+        if reply:
+            window.append(reply)
+            window = window[-3:]
+
+    total = len(initiative)
+    return {
+        "turns": total,
+        "medianGapSeconds": round(quantile(gaps, 0.5), 1),
+        "p90GapSeconds": round(quantile(gaps, 0.9), 1),
+        "shortestGapSeconds": round(gaps[0], 1) if gaps else 0.0,
+        "busiestHour": list(hours.most_common(1)[0]) if hours else ["", 0],
+        "noteEcho": note_echo,
+        "noteEchoPct": round(100 * note_echo / total, 1),
+        "selfNearRepeat": near_repeat,
+        "selfNearRepeatPct": round(100 * near_repeat / total, 1),
+        "medianLinkageChars": round(quantile(sorted(linkage), 0.5), 1),
+        "weakLinkage": weak,
+        "weakLinkagePct": round(100 * weak / total, 1),
+        "ownPreviousInHistory": own_prev,
+    }
+
+
+def _render_initiative(rows: list[dict]) -> None:
+    audit = initiative_audit(rows)
+    print("\n== 主动轮体检（用户投诉：不关联上下文 / 很机械）==")
+    if not audit.get("turns"):
+        print("  （trace 里没有主动轮）")
+        return
+    print(f"  主动轮 {audit['turns']} 轮；相邻间隔 最短 {audit['shortestGapSeconds']}s / "
+          f"中位 {audit['medianGapSeconds']}s / p90 {audit['p90GapSeconds']}s；"
+          f"最忙一小时 {audit['busiestHour'][1]} 轮（{audit['busiestHour'][0]}）")
+    print(f"  复述话题笔记 {audit['noteEcho']} 轮（{audit['noteEchoPct']}%）；"
+          f"近重复自己 {audit['selfNearRepeat']} 轮（{audit['selfNearRepeatPct']}%）")
+    print(f"  与'最近对话'的字面接续中位 {audit['medianLinkageChars']} 字；"
+          f"接续薄弱(<4字) {audit['weakLinkage']} 轮（{audit['weakLinkagePct']}%）")
+    print(f"  被喂的历史里含她上一次主动发言：{audit['ownPreviousInHistory']} 轮（自我回声）")
 
 
 def launch_boundary() -> tuple[float, str] | None:
@@ -349,6 +430,7 @@ def build_payload(model: str, stats: dict, rows: list[dict] | None = None) -> di
     if rows is not None:
         counts, _samples = defect_scan(rows)
         payload["defects"] = counts
+        payload["initiative"] = initiative_audit(rows)
         payload["ruleCompliance"] = [
             {"rule": rule, "violations": hits, "percent": round(pct, 2)}
             for rule, hits, pct in rule_compliance(counts, stats["turns"])

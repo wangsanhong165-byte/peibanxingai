@@ -1,89 +1,45 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "turn_8415d0a4-0237-4355-b23c-f75f5d841e8f",
+    "turnId": "turn_04e613bf-731b-43c4-9804-92afe76f1165",
     "phase": "completed",
     "origin": "user",
-    "createdAt": 1787506193.4066067,
-    "expects": null
+    "createdAt": 1787562674.9167035,
+    "expects": null,
+    "context": {
+      "previousReply": "",
+      "recentReplies": []
+    }
   },
   "input": {
-    "text": "好",
+    "text": "我刚才是真心夸你特别可爱。请只用一句自然中文回应这份夸奖，不要描述动作。",
     "inputMode": null,
     "visual": {
       "hasVisionInput": false
     }
   },
   "response": {
-    "text": "我眼睛一亮，赶紧从他怀里仰起头，咧嘴笑得甜甜的，声音也跟着软下来：\"真的？那说好了哦，主人最疼我了。\"\n\n我又往他怀里拱了拱，像是确认他没骗我，才心满意足地蹭着他说：\"那我可就当真了。主人这么说话算话，我给你当一辈子的小鲸鱼。\"",
+    "text": "谢谢你这么夸我，我都有点不好意思了。",
     "segments": [
       {
-        "text": "我眼睛一亮，赶紧从他怀里仰起头，咧嘴笑得甜甜的，声音也跟着软下来：\"真的？",
-        "emotion": "neutral",
+        "text": "谢谢你这么夸我，我都有点不好意思了。",
+        "emotion": "shy",
         "behavior": "speak",
         "attention": "user",
         "energy": 0.5,
         "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
-      },
-      {
-        "text": "那说好了哦，主人最疼我了。",
-        "emotion": "neutral",
-        "behavior": "speak",
-        "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
-      },
-      {
-        "text": "\"\n\n我又往他怀里拱了拱，像是确认他没骗我，才心满意足地蹭着他说：\"那我可就当真了。",
-        "emotion": "neutral",
-        "behavior": "speak",
-        "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
-      },
-      {
-        "text": "主人这么说话算话，我给你当一辈子的小鲸鱼。",
-        "emotion": "neutral",
-        "behavior": "speak",
-        "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
-      },
-      {
-        "text": "\"",
-        "emotion": "neutral",
-        "behavior": "speak",
-        "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
+        "contextTags": []
       }
     ]
   },
   "performance": {
-    "emotion": "neutral",
+    "emotion": "shy",
     "leak": null,
     "behavior": "speak",
     "attention": "user",
     "energy": 0.5,
-    "intensity": 0.45,
-    "contextTags": [
-      "semantic_recovery"
-    ]
+    "intensity": 0.6,
+    "contextTags": []
   },
   "memory": {
     "retrieved": [
@@ -95,7 +51,5 @@
   "tools": {
     "calls": []
   },
-  "warnings": [
-    "assistant_reply_semantic_recovered"
-  ]
+  "warnings": []
 }

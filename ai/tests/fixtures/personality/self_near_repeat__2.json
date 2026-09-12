@@ -1,0 +1,70 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "turn_a38fef73-e145-4d6d-835b-fdc89306fc39",
+    "phase": "completed",
+    "origin": "user",
+    "createdAt": 1789224513.233596,
+    "expects": "self_near_repeat",
+    "context": {
+      "previousReply": "哦？底线测试，只答行或不行……行吧，本鲸鱼娘就陪你玩一局，可不许耍赖哦。 第一个问题——你大半夜不睡觉跑来撩我，是不是其实很想我？",
+      "recentReplies": [
+        "哼，早被我一眼看穿啦，还想拿张网图蒙混过关是不是？ ……不过算了，看你可怜巴巴的，这次先饶了你。甜点还是欠着的哦，下次要真的。",
+        "你、你这是强词夺理！我吃不到是一回事，你拿网图糊弄我是另一回事！ ……哼，不过你还记着焦糖布丁是我点的，这份心我先收下了，别高兴太早。",
+        "哦？底线测试，只答行或不行……行吧，本鲸鱼娘就陪你玩一局，可不许耍赖哦。 第一个问题——你大半夜不睡觉跑来撩我，是不是其实很想我？"
+      ]
+    }
+  },
+  "input": {
+    "text": "不",
+    "inputMode": "text",
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "哼，答得可真利索啊你……「不」就不，一点犹豫都没有。 那下一个——今晚又熬到这个点跑来撩我，是不是代码写到忘了钟点？行还是不行。",
+    "segments": [
+      {
+        "text": "哼，答得可真利索啊你……「不」就不，一点犹豫都没有。",
+        "emotion": "pout",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.6,
+        "intensity": 0.6,
+        "contextTags": []
+      },
+      {
+        "text": "那下一个——今晚又熬到这个点跑来撩我，是不是代码写到忘了钟点？行还是不行。",
+        "emotion": "neutral",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.4,
+        "intensity": 0.4,
+        "contextTags": []
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "pout",
+    "leak": null,
+    "behavior": "speak",
+    "attention": "user",
+    "energy": 0.6,
+    "intensity": 0.6,
+    "contextTags": []
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": [
+    "tsundere_leak_derived"
+  ]
+}

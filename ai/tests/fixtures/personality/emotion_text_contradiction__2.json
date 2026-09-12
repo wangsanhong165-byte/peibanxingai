@@ -5,7 +5,15 @@
     "phase": "completed",
     "origin": "user",
     "createdAt": 1789055323.6093867,
-    "expects": "emotion_text_contradiction"
+    "expects": "emotion_text_contradiction",
+    "context": {
+      "previousReply": "又来？你这甜口清单都快赶上我饭量了…… 那就姜撞奶吧——热牛奶往姜汁里一冲就凝成嫩嫩的豆腐脑，甜里带一点姜的暖，喝完整个晚上都是热的。",
+      "recentReplies": [
+        "大半夜的突然来关心我心情……哼，本来懒洋洋的，被你一问倒莫名精神起来了。",
+        "哼，白米饭啦——这么简单的问题还要问，我喜欢的从头到尾就这一样呀。",
+        "又来？你这甜口清单都快赶上我饭量了…… 那就姜撞奶吧——热牛奶往姜汁里一冲就凝成嫩嫩的豆腐脑，甜里带一点姜的暖，喝完整个晚上都是热的。"
+      ]
+    }
   },
   "input": {
     "text": "现在几点了？",

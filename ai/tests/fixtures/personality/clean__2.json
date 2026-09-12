@@ -1,40 +1,47 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "turn_04e613bf-731b-43c4-9804-92afe76f1165",
+    "turnId": "c291b66e011c4401b5a0d4b63380c006",
     "phase": "completed",
-    "origin": "user",
-    "createdAt": 1787562674.9167035,
-    "expects": null
+    "origin": "initiative",
+    "createdAt": 1787567090.6546528,
+    "expects": null,
+    "context": {
+      "previousReply": "那个小女孩的故事还悬着呢，你想好要从哪儿接着讲了吗？我这边随时都能往下写。",
+      "recentReplies": [
+        "谢谢你这么夸我，我都有点不好意思了。",
+        "那个小女孩的故事还悬着呢，你想好要从哪儿接着讲了吗？我这边随时都能往下写。"
+      ]
+    }
   },
   "input": {
-    "text": "我刚才是真心夸你特别可爱。请只用一句自然中文回应这份夸奖，不要描述动作。",
+    "text": "[主动对话 - 发起对话的缘由]\n要提及的话题: 用户今天反复只说“你好”，没有展开具体话题。\n\n规则:\n- 自然说话，像你自己想说的那样\n- 不要提到系统提示或'被激活'\n- 1-2句话，温暖自然\n- 用标准双语 JSON 格式输出",
     "inputMode": null,
     "visual": {
       "hasVisionInput": false
     }
   },
   "response": {
-    "text": "谢谢你这么夸我，我都有点不好意思了。",
+    "text": "你今天光顾着跟我打了好几个招呼，是不是有什么心事憋着没说呀？",
     "segments": [
       {
-        "text": "谢谢你这么夸我，我都有点不好意思了。",
-        "emotion": "shy",
+        "text": "你今天光顾着跟我打了好几个招呼，是不是有什么心事憋着没说呀？",
+        "emotion": "neutral",
         "behavior": "speak",
         "attention": "user",
         "energy": 0.5,
-        "intensity": 0.5,
+        "intensity": 0.4,
         "contextTags": []
       }
     ]
   },
   "performance": {
-    "emotion": "shy",
+    "emotion": "neutral",
     "leak": null,
     "behavior": "speak",
     "attention": "user",
     "energy": 0.5,
-    "intensity": 0.6,
+    "intensity": 0.35000000000000003,
     "contextTags": []
   },
   "memory": {

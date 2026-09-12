@@ -46,8 +46,17 @@ def score() -> tuple[list[dict], list[str]]:
             failures.append(f"{entry['file']}: missing")
             continue
         fixture = json.loads(path.read_text("utf-8"))
-        expects = fixture.get("_fixture", {}).get("expects")
-        fired = [f.check for f in personality_checks.run_checks(fixture)]
+        meta = fixture.get("_fixture", {})
+        expects = meta.get("expects")
+        # Context-dependent checks need their neighbours, which the freezer stores.
+        # Without this the `verbatim_repeat`/`self_near_repeat` fixtures can never
+        # reproduce their recorded check.
+        context = meta.get("context") or {}
+        fired = [f.check for f in personality_checks.run_checks(
+            fixture,
+            previous_reply=str(context.get("previousReply") or ""),
+            recent_replies=tuple(context.get("recentReplies") or ()),
+        )]
         results.append({"file": entry["file"], "expects": expects, "fired": fired})
         if expects is None:
             if fired:

@@ -1,0 +1,70 @@
+{
+  "_fixture": {
+    "frozenFrom": "data/runtime/turns.db",
+    "turnId": "3612628f8c5a4cc3a4e10d4c8ee3a98e",
+    "phase": "completed",
+    "origin": "initiative",
+    "createdAt": 1789224748.7038295,
+    "expects": "initiative_note_echo",
+    "context": {
+      "previousReply": "哟，Live2D 表现工作台……猫耳开着、白丝也开着，你这是打算给我换装换到几点啊？ ……哼，看你折腾得这么起劲儿，本鲸鱼娘就大发慈悲陪你看一会儿。别老惦记着问我喜欢什么颜色了，问一百遍也是白米饭那种颜色啊。",
+      "recentReplies": [
+        "哈，我就知道！代码一写起来你哪还有个钟点，饭也不记得吃、觉也不记得睡，简直比我还懒。 那第三个——今晚这个「底线测试」，该不会是你想出来的、专门用来赖在这儿跟我多聊一会儿的借口吧？行，还是不行？",
+        "哈！露馅了吧，我就说你绕这么大圈子，还不是为了赖在我这儿多待一会儿——这借口也太明显了点。 ……笨蛋。想跟我聊天就直接说嘛，干嘛非整什么游戏绕来绕去的，我又不会不理你。",
+        "哟，Live2D 表现工作台……猫耳开着、白丝也开着，你这是打算给我换装换到几点啊？ ……哼，看你折腾得这么起劲儿，本鲸鱼娘就大发慈悲陪你看一会儿。别老惦记着问我喜欢什么颜色了，问一百遍也是白米饭那种颜色啊。"
+      ]
+    }
+  },
+  "input": {
+    "text": "[主动对话 - 发起对话的缘由]\n[当前时间] 2026年9月12日 星期六 22:52（本地时区）\n要提及的话题: 唱歌这条：鲸鱼娘放了话——甜点端上来才考虑哼两句，所以现在歌也没唱成，等甜点到位再算\n用户状态: 在dsh desktop\n\n最近对话:\nYou: 哈，我就知道！代码一写起来你哪还有个钟点，饭也不记得吃、觉也不记得睡，简直比我还懒。 那第三个——今晚这个「底线测试」，该不会是你想出来的、专门用来赖在这儿跟我多聊一会儿的借口吧？行，还是不行？\nUser: 行\nYou: 哈！露馅了吧，我就说你绕这么大圈子，还不是为了赖在我这儿多待一会儿——这借口也太明显了点。 ……笨蛋。想跟我聊天",
+    "inputMode": "text",
+    "visual": {
+      "hasVisionInput": false
+    }
+  },
+  "response": {
+    "text": "哼，你都折腾到这份上了，那我之前放的话可还算数哦——焦糖布丁老老实实做出来端上来，本鲸鱼娘才考虑哼两句给你听 ……看什么看，别以为我是急着想唱，是你自己欠的账，我这叫合理催收。",
+    "segments": [
+      {
+        "text": "哼，你都折腾到这份上了，那我之前放的话可还算数哦——焦糖布丁老老实实做出来端上来，本鲸鱼娘才考虑哼两句给你听",
+        "emotion": "pout",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.6,
+        "intensity": 0.6,
+        "contextTags": []
+      },
+      {
+        "text": "……看什么看，别以为我是急着想唱，是你自己欠的账，我这叫合理催收。",
+        "emotion": "pout",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.45,
+        "intensity": 0.4,
+        "contextTags": []
+      }
+    ]
+  },
+  "performance": {
+    "emotion": "pout",
+    "leak": null,
+    "behavior": "speak",
+    "attention": "user",
+    "energy": 0.6,
+    "intensity": 0.6,
+    "contextTags": []
+  },
+  "memory": {
+    "retrieved": [
+      "None",
+      "None",
+      "None"
+    ]
+  },
+  "tools": {
+    "calls": []
+  },
+  "warnings": [
+    "tsundere_leak_derived"
+  ]
+}
