@@ -553,6 +553,7 @@ B 线另有一条**客观**通道（不需要人判读）：
 | 3 | `PERFORMANCE_AUDIT.md` 过时且被误当表演层审计（端口 9528 vs 现 19206） | **已解决**：文件头已加过时横幅 | ✅ |
 | 4 | **VAD 两套标定，哪套是准的？** | 后端 `character_intent.EMOTION_VAD` 与前端 `VADState.VAD_PRESETS` **覆盖同样 23 个情绪、但 63/69 个格子数值不同**（angry.dominance 0.25 vs 0.68、blank.arousal −0.30 vs −0.72…）。生产里后端赢：`naturalVAD` 由 :95 下发，`controllers.ts:802-803` 覆盖 `:790 setEmotion()` 刚写入的前端值 ⇒ **前端那张是 fallback，只在 naturalVAD 缺席时生效** | ① 认后端为唯一真值、删前端表（会在 fallback 路径改变行为）；② 让前端表数值与后端一致（同①但更温和）；③ 明确记录"两套并存"不做（**本轮选此项**，因为强行统一=替你们选一套标定，那是发明真值）。**锁**：键集已单一真值（§10.7），数值分歧已显式记录 |
 | 5 | **`attention` 字段要不要从 LLM 协议里删掉？** | LLM 侧该字段 500/500 恒为 `user`；而 `AttentionController` 里 `user` 与 `neutral` **完全等价**（都是权重 0 的"交还"，`AttentionController.ts:38/42`），真正有效的 `away`/`screen` 已由本地确定性地产生（thinking 活动 `activity-entries.ts:16`、`InteractionPerformancePolicy`）。**本轮决定：不动**，见 §10.7 | 删字段（协议瘦身，像 2026-09-05 删 `naturalVAD` 那样）／保留但明确它是"装饰性"的（**本轮选此项**） |
+| 6 | **`intensity` 要不要松？（诊断已完成）** | §10.8：模型是**贴档位边界**取值——0.5 之所以成磁铁，因为它是"clearly felt but controlled"那档的**下界**；候选修法能把"恰 0.5"降到 **0%**，但范围仍只有 **0.35–0.55**（磁铁挪到 0.55），高档位一次没用 | ① **接受 0.5 为默认**（对陪伴型角色，"克制"可能本来就是对的，而被违反的那条规则未必是好规则）② 落地候选修法（改的是她的可见强度，需你看）③ 重新设计该字段（如改成相对档位而非绝对数值）。**没定之前不落地** |
 
 （原第 4 项「SOP §4 关于 `--test-isolation=none` 的说法」已实测推翻，记录在 §5.6.2。）
 
@@ -721,6 +722,39 @@ __personalityTelemetry.expressionFallbacks()
 
 **同轮验证**：pytest **1033 passed / 30 skipped / 0 failed**；前端 **55 文件 0 失败**；`tsc --noEmit` exit 0。
 
+### 10.8 `intensity` 为什么钉在 0.5：**模型贴着档位边界取值**（2026-09-12 诊断）
+
+**背景**：生产 487 轮里 `intensity` 恰为 0.5 占 **66%**。上一版解释（"示例是锚点"）**对 intensity 不成立**——
+因为示例 intensity 本来就有多值（`0.6/0.4/0.5/0.6/0.4/0.4`）。**这个推断是错的，本实验纠正了它。**
+
+**方法**：把 harness 改成**可注册的变换臂**（`scripts/personality_ab.py --arm <名字>`），
+每个臂只改一处，并新增 `tests/test_personality_ab_arms.py` **把"一次只动一样"变成机器强制**
+（断言每个臂只允许改它声明的区域）。四臂 × 6 输入（真 LLM、独立沙箱、raw spy）：
+
+| 臂 | 只改什么 | 每轮 intensity 恰 0.5 | 段级 raw | 不同取值 | 范围 |
+|---|---|---|---|---|---|
+| landed（对照） | —— | 83% | 50% | 3 | 0.40–0.50 |
+| **intensity-bands** | 档位边界挪开 0.5（0.5–0.6→0.55–0.7…） | **33%** | 28.6% | 4 | 0.40–**0.55** |
+| template-intensity | 规则区 schema 模板 `0.5→0.6` | 67% | 70% | 4 | 0.40–0.60 |
+| **flat-intensity** | 示例 intensity 全压成 0.5 | **100%** | **100%** | **1** | 0.50–0.50 |
+| intensity-fix（候选修法） | 档位挪开 **+** 示例值挪进新档位 | **0%** | 0% | 3 | 0.35–0.55 |
+
+**结论（三条）**
+1. **两个原因都成立，而且是叠加的**：示例定窄区间（压平后输出**只剩 0.5 一个值**），档位边界定"停在哪"（挪开边界 → 83%→33%）。
+2. **模型是贴着档位边界取值的**：候选修法把 0.5 的磁铁挪走（0% 恰 0.5），但输出范围仍在 **0.35–0.55**，
+   而 0.35 / 0.55 **正是新档位的两个边界**，高档位（0.85–1.0）一次没用。
+   ⇒ **"0% 钉死"是指标上的胜利，不是行为上的丰富**——换了个数而已。**别把指标当目标。**
+3. **schema 模板没有效果**（67%/70% 在噪声内，范围只多了一个 0.60）⇒ 不值得为它改 prompt。
+
+**一个未受控的观察（必须记下）**：候选修法臂里 **energy 的钉死率也变成 0%**（对照 33%），
+而 energy 的示例文本在该臂里**逐字节未变**（有机器断言保证）。所以要么是模型层面的 energy/intensity 耦合，
+要么是 n=6 的噪声。**未复测，不要当结论。**
+
+**建议：暂不落地**。理由：① 它改的是她的可见强度；② 收益只是"不再恰好 0.5"，信号仍然窄（3 个取值）；
+③ **而且"默认 0.5 = clearly felt but controlled"可能本来就是对的**——对陪伴型角色，情绪强度克制的默认值
+未必是缺陷；prompt 里那句"do not default to the same value every turn"被违反了，但**违反的规则未必是好规则**。
+这条已进 `docs/performance-visual-review-queue.md` 等你定。
+
 ## 附：本文件的续表（§9 用）
 
 | 日期 | 层 | 改动 | 冻结输入 | 判读 | 结论 | 回滚 |
@@ -732,3 +766,4 @@ __personalityTelemetry.expressionFallbacks()
 | 2026-09-12 01:xx（实现轮 4） | **行为（一处）+ 测试** | ① 落地 §10.3 的 A/B 结论：`prompt_compiler.py` 第 10 条示例的 `energy` 改为 5 个不同取值（intensity/attention 一字未动）；② 新增 `TestExampleValuesAreTheRealAnchor` 2 例（防压平 + attention 特征）；③ 把 4 个孤儿测试接进 `package.json` | 10 条真实用户消息冻结两臂（`.tmp/ab-frozen-inputs.json`）+ 20 次真实 LLM 调用 | 机器可判：energy 恰为 0.5 从 **62%→29%**、不同取值 3→6、mean 0.49→0.51；对照 intensity 62%→65%、attention 17/17 全 user；**pytest 1019 passed/30 skipped/0 failed**、前端 **52 文件 0 失败** | 试点 n=10×2，文本好坏**未由人判**；这是"改声音"，重启后需你自己听/读再定去留 | `git checkout -- app/runtime/prompt_compiler.py frontend/package.json` + 删该测试类 |
 | 2026-09-12 12:xx（实现轮 5） | 观测层 / 判读工具 / 收尾 | ① **生产级离线 harness** `.tmp/ab-offline.py`（真 LLM + 全流程 + 独立沙箱 + raw spy）并跑出 §10.4 的结论；② `docs/personality-rubric.md`（可填 rubric）+ `scripts/personality_blind.py`（匿名盲测表 + key）+ 8 例测试；③ `.tmp/audit_pytest_plugin.py` **提升为 `scripts/sandbox_pytest_plugin.py`**（原文件埋在 gitignore 里、全仓无引用）；④ `PERFORMANCE_AUDIT.md` 加过时横幅 | 10 条真实用户消息冻结；两臂各 8 轮真 LLM 调用（共 24 次，含 legacy 臂） | 机器可判：模型原始 energy 钉死率 flat **86%** vs landed **21%**；复合情绪在两臂都出现（4/14、5/14），**修复前 validator 会 1:1:1 吃掉**（raw 1 段 → post 0 段 → `emotion_coerced:1`）；**pytest 1032 passed/30 skipped/0 failed**（含并行工作线新增的 5 个）、前端 52 文件 0 失败 | 离线 harness **代码路径生产级、上下文不是**（leak 率 38% vs 生产 2.6% ⇒ 绝对率不可外推）；盲测表**尚未有人判读** | 删 `.tmp/ab-offline*.py`、`scripts/personality_blind.py`、`docs/personality-rubric.md`、`tests/test_personality_blind.py`；`PERFORMANCE_AUDIT.md` 用 git 还原 |
 | 2026-09-12 13:xx（实现轮 6） | 观测层 / 词表 / 决定 | ① `attention` 语义读清并锁成测试（**决定不动**，理由见 §10.7）；② 新增 `config/emotion_vocabulary.json` 作情绪集合的单一真值 + 前后端双向锁 + 双向负向验证；③ 新增 `frontend/src/ui/telemetry-sink.ts`（两条 0 订阅方流的消费者）+ 在 `main.tsx` 安装 + 挂 `window.__personalityTelemetry` | 无 LLM 调用（纯代码/测试） | **pytest 1033 passed/30 skipped/0 failed**；前端 **55 文件 0 失败**；`tsc --noEmit` exit 0；删 `love` 的负向验证两边都红、还原即绿 | VAD 数值分歧**故意未统一**（63/69 格不同，统一=发明真值）→ 进 §10.1；**前端两处改动需 `npm run build` 才生效，本轮未部署** | 删 `config/emotion_vocabulary.json`、`frontend/src/ui/telemetry-sink*.ts`、`attention-semantics.test.ts`、`emotion-vocabulary-sync.test.ts`；`main.tsx`/`package.json` 用 git 还原 |
+| 2026-09-12 16:xx（实现轮 7） | 判据库 / 规则遵守率 / fixture / **诊断** | ① 提升离线 harness 为 `scripts/personality_ab.py`（并改成**可注册变换臂**，一个臂一个变量）；② `scripts/personality_checks.py` 10 条机械判据 + 报告接入（缺陷分类 + 规则遵守率 + 按重启自动切分改前改后）；③ 冻结 fixture 语料 17 条 + runner；④ VAD 优先级锁；⑤ `tests/test_personality_ab_arms.py` 把"一次只动一样"变成**机器强制**；⑥ §10.8 的 intensity 诊断（5 臂） | 500 轮真实 trace（只读）+ 5 臂 × 6 输入真 LLM 调用 | **pytest 1080 passed/30 skipped/0 failed**、前端 56 文件 0 失败；缺陷计数：default_dials 44、inert_context_tags 50、emotion_text_contradiction 37、over_length 13…，rule 6 违反 26.4%；intensity 诊断：档位边界是磁铁（83%→33%），示例是承重的（压平后 100%/单值），模板无效果 | **纠正了我自己一个错推断**（"示例不是 intensity 的锚"是错的）；候选修法**指标达标但行为没变丰富**（范围仍 0.35–0.55）⇒ **未落地**，进 §10.1 待你定；一个未受控观察（energy 也变 0%）未复测 | 删 `scripts/personality_{checks,ab,ab_compare,fixture_*}.py`、`tests/fixtures/personality/`、三个新测试文件；`personality_report.py`/`package.json` 用 git 还原 |

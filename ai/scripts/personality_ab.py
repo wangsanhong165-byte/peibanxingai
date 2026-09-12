@@ -67,25 +67,114 @@ def redirect_live_data(arm: str) -> pathlib.Path:
     return sandbox
 
 
+_EXAMPLE_ENERGY = re.compile(r'"energy":([0-9.]+)')
+_EXAMPLE_INTENSITY = re.compile(r'"intensity":([0-9.]+)')
+
+# The shipped intensity anchor bands — the middle band STARTS at 0.5, which is one
+# candidate explanation for intensity landing on exactly 0.5 in 66% of 487
+# production turns (energy had no such rule and was pinned at 74% until its
+# EXAMPLES were varied; see §10.4).
+_INTENSITY_RULE_SHIPPED = (
+    "Intensity anchors: 0.2-0.3 faint/background mood; 0.5-0.6 clearly felt but "
+    "controlled; 0.8-0.9 overwhelmed or bursting."
+)
+_INTENSITY_RULE_SHIFTED = (
+    "Intensity anchors: 0.15-0.35 faint/background mood; 0.55-0.7 clearly felt but "
+    "controlled; 0.85-1.0 overwhelmed or bursting."
+)
+# The schema template inside rule 3 is itself a worked example, and it hardcodes
+# the value — a second, independent candidate explanation.
+_TEMPLATE_SHIPPED = '"energy":0.5,"intensity":0.5,"contextTags":[]}],"tool_'
+_TEMPLATE_SHIFTED = '"energy":0.5,"intensity":0.6,"contextTags":[]}],"tool_'
+
+
+def _arm_landed(text: str) -> str:
+    """Control: the shipped prompt, unchanged."""
+    return text
+
+
+def _arm_flat_energy(text: str) -> str:
+    """Pre-2026-09-12 shipped state: every example energy back to 0.5."""
+    assert _EXAMPLE_ENERGY.search(text), "no example energy literals found"
+    return _EXAMPLE_ENERGY.sub('"energy":0.5', text)
+
+
+def _arm_flat_intensity(text: str) -> str:
+    """Null test: do the example intensity values matter at all for this field?"""
+    assert _EXAMPLE_INTENSITY.search(text), "no example intensity literals found"
+    return _EXAMPLE_INTENSITY.sub('"intensity":0.5', text)
+
+
+def _arm_intensity_bands(text: str) -> str:
+    """Move the bands so 0.5 is no longer a boundary (hypothesis 1)."""
+    assert _INTENSITY_RULE_SHIPPED in text, "intensity anchor sentence changed; update this arm"
+    return text.replace(_INTENSITY_RULE_SHIPPED, _INTENSITY_RULE_SHIFTED, 1)
+
+
+def _arm_template_intensity(text: str) -> str:
+    """Change ONLY the schema template's intensity literal (hypothesis 2)."""
+    assert _TEMPLATE_SHIPPED in text, "schema template changed; update this arm"
+    return text.replace(_TEMPLATE_SHIPPED, _TEMPLATE_SHIFTED, 1)
+
+
+# Candidate FIX (two things at once on purpose — it cannot attribute, it only tests
+# whether the goal "loosen the pinning" is reachable): move the example values into
+# the shifted bands as well. Single pass with a mapping, so 0.5->0.6 cannot cascade
+# into 0.6->0.65.
+_INTENSITY_EXAMPLE_MAP = {"0.4": "0.3", "0.5": "0.6", "0.6": "0.65"}
+
+
+def _arm_intensity_fix(text: str) -> str:
+    """Bands shifted AND example values moved into the new bands (fix candidate).
+
+    The mapping is confined to the EXAMPLES block on purpose: a whole-text regex
+    also rewrote the schema template's literal, which would have made this a
+    three-variable arm (the template arm showed no effect, so touching it only
+    muddies attribution). `tests/test_personality_ab_arms.py` enforces the scope.
+    """
+    rules, separator, examples = text.partition("10. Examples")
+    assert _INTENSITY_RULE_SHIPPED in rules, "intensity anchor sentence changed; update this arm"
+    assert separator, "the examples block moved; update this arm"
+    rules = rules.replace(_INTENSITY_RULE_SHIPPED, _INTENSITY_RULE_SHIFTED, 1)
+
+    def _bump(match: re.Match) -> str:
+        value = match.group(1)
+        return f'"intensity":{_INTENSITY_EXAMPLE_MAP.get(value, value)}'
+
+    return rules + separator + _EXAMPLE_INTENSITY.sub(_bump, examples)
+
+
+ARMS: dict[str, tuple[str, "Callable[[str], str]"]] = {
+    "landed": ("shipped prompt (control)", _arm_landed),
+    "flat": ("example energy -> 0.5", _arm_flat_energy),
+    "flat-intensity": ("example intensity -> 0.5", _arm_flat_intensity),
+    "intensity-bands": ("intensity anchor bands shifted off 0.5", _arm_intensity_bands),
+    "template-intensity": ("schema template intensity 0.5 -> 0.6", _arm_template_intensity),
+    "intensity-fix": ("bands shifted + example intensity moved into new bands", _arm_intensity_fix),
+}
+
+
 def install_arm(arm: str, legacy_validator: bool = False) -> None:
-    """`flat` rewrites every example energy to 0.5; `landed` changes nothing."""
+    """Apply ONE protocol transform, so an arm can only differ by that variable."""
     if legacy_validator:
         from app.runtime.response_validator import ResponseValidator
 
         ResponseValidator._emotion_supported = staticmethod(
             lambda emotion, accepted_emotions: emotion in accepted_emotions
         )
-    if arm != "flat":
+    if arm not in ARMS:
+        raise SystemExit(f"unknown arm {arm!r}; known: {', '.join(ARMS)}")
+    _description, transform = ARMS[arm]
+    if transform is _arm_landed:
         return
     from app.runtime.prompt_compiler import PromptCompiler
 
     original = PromptCompiler._output_protocol  # staticmethod -> plain function
-    pattern = re.compile(r'"energy":[0-9.]+')
 
-    def flattened(language: str, emotions: str, behaviors: str) -> str:
-        return pattern.sub('"energy":0.5', original(language, emotions, behaviors))
+    def transformed(language: str, emotions: str, behaviors: str) -> str:
+        return transform(original(language, emotions, behaviors))
 
-    PromptCompiler._output_protocol = staticmethod(flattened)
+    PromptCompiler._output_protocol = staticmethod(transformed)
 
 
 def pin_compiled_memory(sandbox: pathlib.Path) -> None:
@@ -107,7 +196,8 @@ def frozen_inputs(limit: int) -> list[str]:
 
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arm", choices=("flat", "landed"), required=True)
+    parser.add_argument("--arm", choices=tuple(ARMS), required=True,
+                        help=" | ".join(f"{name}: {desc}" for name, (desc, _t) in ARMS.items()))
     parser.add_argument("--legacy-validator", action="store_true")
     parser.add_argument("--inputs", type=int, default=8)
     args = parser.parse_args()
