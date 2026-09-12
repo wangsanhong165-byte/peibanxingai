@@ -516,7 +516,7 @@ response_interpreter 校验后写入 PerformancePlan）。前端 LeakArcSchedule
 turn.failed/cancelled 必须取消未触发的弧（否则打断后闪过期表情）。
 
 **待机残留染色**：进入待机时前端触发 `classify_residue`（空载荷，后端从
-turn_recorder 自取最近 6 回合，经 Reranker 精排的原型分类），返回的
+turn_recorder 自取最近 6 回合，经原型分类；Reranker 精排已于 2026-09-11 删除），返回的
 idle_profile 折叠进待机能量缩放与动作池情绪底色——上一段对话的“气氛”
 在待机里延续。失败/超时完全回落现有行为。
 

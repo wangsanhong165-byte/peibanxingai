@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Aurora 运行时图谱 · 详细</title>
+<style>
+  :root{
+    --ink:#0f172a; --dim:#64748b; --line:#cbd5e1; --bg:#f8fafc;
+    --amber-b:#f59e0b; --amber-f:#fef3c7;
+    --green-b:#059669; --green-f:#d1fae5;
+    --violet-b:#8b5cf6; --violet-f:#ede9fe;
+    --blue-b:#2563eb; --blue-f:#dbeafe;
+    --cyan-b:#0891b2; --cyan-f:#cffafe;
+    --rose-b:#db2777; --rose-f:#fce7f3;
+    --red-b:#dc2626; --red-f:#fef2f2;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:34px 30px 60px;background:#eef2f7;color:var(--ink);
+       font:14px/1.55 "Microsoft YaHei","Segoe UI",system-ui,sans-serif}
+  .wrap{max-width:1460px;margin:0 auto}
+  h1{font-size:27px;margin:0 0 6px}
+  .lede{margin:0 0 26px;color:var(--dim);font-size:13px}
+  section{background:#fff;border:1px solid var(--line);border-radius:12px;
+          padding:20px 22px;margin-bottom:22px;box-shadow:0 1px 3px rgba(15,23,42,.05)}
+  h2{font-size:17px;margin:0 0 4px;display:flex;align-items:center;gap:10px}
+  .chip{display:inline-flex;align-items:center;justify-content:center;
+        min-width:24px;height:24px;padding:0 7px;border-radius:12px;
+        background:var(--ink);color:#fff;font-size:12px;font-weight:700}
+  .src{font:11.5px/1.5 Consolas,monospace;color:var(--dim);margin:0 0 14px}
+  .chain{display:flex;flex-wrap:wrap;gap:9px;align-items:stretch}
+  .box{border:1px solid var(--line);border-radius:8px;padding:9px 11px;
+       background:var(--bg);min-width:0;flex:1 1 190px}
+  .box b{display:block;font-size:12.5px;margin-bottom:3px}
+  .box .m{font:10.5px/1.45 Consolas,monospace;color:#334155;word-break:break-all}
+  .box .n{font-size:11px;color:#475569}
+  .arrow{align-self:center;color:#94a3b8;font-size:16px;flex:0 0 auto}
+  .stack{flex-direction:column;gap:7px}
+  .stack .box{flex:0 0 auto}
+  .amber{background:var(--amber-f);border-color:var(--amber-b)}
+  .green{background:var(--green-f);border-color:var(--green-b)}
+  .violet{background:var(--violet-f);border-color:var(--violet-b)}
+  .blue{background:var(--blue-f);border-color:var(--blue-b)}
+  .cyan{background:var(--cyan-f);border-color:var(--cyan-b)}
+  .rose{background:var(--rose-f);border-color:var(--rose-b)}
+  .red{background:var(--red-f);border-color:var(--red-b)}
+  .slate{background:#f1f5f9;border-color:#64748b}
+  ol.order{margin:10px 0 0;padding-left:0;list-style:none;
+           display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 22px}
+  ol.order li{display:flex;gap:9px;align-items:flex-start;font-size:12px;
+              border-bottom:1px dashed #e2e8f0;padding-bottom:5px}
+  ol.order .idx{flex:0 0 22px;height:20px;border-radius:10px;background:#8b5cf6;
+                color:#fff;font-size:10.5px;font-weight:700;display:flex;
+                align-items:center;justify-content:center;margin-top:1px}
+  ol.order .txt{flex:1 1 auto;min-width:0}
+  ol.order .txt i{font-style:normal;font:10.5px/1.4 Consolas,monospace;color:var(--dim)}
+  table{width:100%;border-collapse:collapse;font-size:12px;margin-top:10px}
+  th,td{text-align:left;padding:6px 9px;border-bottom:1px solid #e2e8f0;vertical-align:top}
+  th{background:#f8fafc;font-size:11.5px;color:#334155}
+  td.m{font:11px/1.45 Consolas,monospace}
+  .note{margin-top:12px;padding:9px 12px;border-radius:8px;background:#fef9c3;
+        border:1px solid #facc15;font-size:11.5px;color:#713f12}
+  .note.red{background:var(--red-f);border-color:#fca5a5;color:#7f1d1d}
+  .pill{display:inline-block;padding:1px 8px;border-radius:9px;font-size:10.5px;
+        font-weight:700;color:#fff;background:#475569;margin-right:5px}
+  .pill.a{background:var(--amber-b)} .pill.g{background:var(--green-b)}
+  .pill.v{background:var(--violet-b)} .pill.b{background:var(--blue-b)}
+  .pill.c{background:var(--cyan-b)} .pill.r{background:var(--red-b)}
+  .grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  .sub{font-size:12px;font-weight:700;color:#334155;margin:14px 0 4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>Aurora 运行时图谱 · 详细</h1>
+  <p class="lede">九个分节，逐节附 file:line。凡是标注来源的条目都是本轮实际读过的代码，不是从文档转抄。</p>
+
+  <!-- ========== 1 进程与端口 ========== -->
+  <section>
+    <h2><span class="chip">1</span>进程与端口拓扑</h2>
+    <p class="src">config/services.json ｜ 启动顺序按 startup_priority：llm(10) → bridge(30) → gsvi(100) → tts(110) → asr(120)</p>
+    <div class="chain">
+      <div class="box blue"><b>llm · 文本智能</b><div class="m">127.0.0.1:19202</div><div class="n">health /health · timeout 30s<br>priority 10 · 无依赖 · isolate<br>profiles: backend/electron/full</div></div>
+      <div class="arrow">→</div>
+      <div class="box green"><b>bridge · 角色连接</b><div class="m">127.0.0.1:19206</div><div class="n">health: null（无健康探测）<br>priority 30 · depends_on: llm<br>profiles: web/backend/electron/full</div></div>
+      <div class="arrow">→</div>
+      <div class="box slate"><b>frontend · 开发界面</b><div class="m">127.0.0.1:5173</div><div class="n">Vite · strictPort<br>depends_on: bridge<br>profile: full</div></div>
+    </div>
+    <div class="chain" style="margin-top:9px">
+      <div class="box amber"><b>gsvi · 语音模型</b><div class="m">127.0.0.1:19205</div><div class="n">GPT-SoVITS v2Pro · health /ready<br>priority 100 · timeout 180s<br>failure_policy: isolate</div></div>
+      <div class="arrow">→</div>
+      <div class="box amber"><b>tts · 语音合成</b><div class="m">127.0.0.1:19203</div><div class="n">health /health · warmup /warmup<br>priority 110 · depends_on: gsvi<br>failure_policy: isolate</div></div>
+      <div class="arrow">→</div>
+      <div class="box red"><b>asr · 语音识别</b><div class="m">127.0.0.1:19201</div><div class="n">Qwen3-ASR-0.6B · health /health<br>priority 120 · <b style="display:inline">depends_on: 无</b><br>⚠ 原 depends_on tts 已被删（审计 §8.4-2）</div></div>
+    </div>
+    <div class="note">全部服务带 fallback_ports（+19300 / +19400）与 dynamic_port；端口被占用时 Supervisor 选备用端口并把实际端点注入后续服务。<br>
+    就绪 ≠ 进程存在：readiness=true 的服务需完成模型加载/预热后由生命周期事件确认（ARCHITECTURE.md:60）。</div>
+  </section>
+
+  <!-- ========== 2 回合 8 Step ========== -->
+  <section>
+    <h2><span class="chip">2</span>回合内部：8 个 Step 顺序执行</h2>
+    <p class="src">app/runtime/runtime.py:161-168（注册顺序）｜ pipeline.py:34-63（执行语义）</p>
+    <div class="chain">
+      <div class="box blue"><b>1 · ASRStep</b><div class="m">asr_step.py</div><div class="n">语音转写 · providers["asr"]<br>文本回合直接跳过</div></div>
+      <div class="arrow">→</div>
+      <div class="box blue"><b>2 · CharacterStep</b><div class="m">character_step.py</div><div class="n">角色上下文装配<br>Persona → prompt_context</div></div>
+      <div class="arrow">→</div>
+      <div class="box green"><b>3 · MemoryRetrieveStep</b><div class="m">memory_retrieve_step.py</div><div class="n">记忆检索 · 产出 5 个记忆槽</div></div>
+      <div class="arrow">→</div>
+      <div class="box violet"><b>4 · DecisionStep</b><div class="m">decision_step.py</div><div class="n">薄编排器（见第 3、4 节）</div></div>
+    </div>
+    <div class="chain" style="margin-top:9px">
+      <div class="box rose"><b>5 · EmotionStep</b><div class="m">emotion_step.py</div><div class="n">分析回复文本更新情绪<br>情绪变化在本回合内暂存</div></div>
+      <div class="arrow">→</div>
+      <div class="box amber"><b>6 · TTSStep</b><div class="m">tts_step.py</div><div class="n">合成语音<br>服务不可用时记录并继续</div></div>
+      <div class="arrow">→</div>
+      <div class="box violet"><b>7 · Live2DStep</b><div class="m">live2d_step.py</div><div class="n">产出 CharacterIntent<br>只含语义字段</div></div>
+      <div class="arrow">→</div>
+      <div class="box green"><b>8 · MemorySaveStep</b><div class="m">memory_save_step.py</div><div class="n">持久化本回合记忆<br>软失败：只加 warning</div></div>
+    </div>
+    <div class="note red"><b>执行语义</b>（pipeline.py:43-63）：每个 Step 的异常不冒泡，而是转成 <span class="m">turn.fail(code, msg, retryable)</span> 并 <span class="m">break</span> —— 后续 Step 全部跳过。每步耗时记入 <span class="m">turn.metrics["&lt;StepName&gt;_ms"]</span>。<br>
+    <b>事务边界</b>（app/domain/character_self.py）：<span class="m">begin_turn() → pipeline.run(turn) → 成功 commit_turn() ｜ 失败 rollback_turn()</span>（精确恢复到 turn 前状态）。一轮只提交一次角色状态。</div>
+  </section>
+
+  <!-- ========== 3 PromptCompiler 装配顺序 ========== -->
+  <section>
+    <h2><span class="chip">3</span>PromptCompiler 的真实装配顺序（14 步）</h2>
+    <p class="src">app/runtime/prompt_compiler.py:107-266（_assemble）｜ prompt_compiler.py:100（ContextBudget.fit_messages）</p>
+    <ol class="order">
+      <li><span class="idx">1</span><span class="txt">冻结 presentation 能力快照 <i>:108-111</i></span></li>
+      <li><span class="idx">2</span><span class="txt">language 语言锁（NON-NEGOTIABLE，不镜像用户语言）<i>:133-137</i></span></li>
+      <li><span class="idx">3</span><span class="txt">persona（name + character_setting + PersonalityProfile）<i>:139-142</i></span></li>
+      <li><span class="idx">4</span><span class="txt">addition / PromptOverride <i>:143-149</i></span></li>
+      <li><span class="idx">5</span><span class="txt">output_protocol（10 条协议 + 少样本）<i>:159</i></span></li>
+      <li><span class="idx">6</span><span class="txt">temporal 时钟锚点 <i>:169-171</i></span></li>
+      <li><span class="idx">7</span><span class="txt">temporal_focus（复用同一时钟值）<i>:169-171</i></span></li>
+      <li><span class="idx">8</span><span class="txt">pinned（用户固定记忆 pinned.md）<i>:176-177</i></span></li>
+      <li><span class="idx">9</span><span class="txt">memory_summary（编译记忆）<i>:180</i></span></li>
+      <li><span class="idx">10</span><span class="txt">relevant_memory（检索到的记忆）<i>:181</i></span></li>
+      <li><span class="idx">11</span><span class="txt">conversation history（limit=10）<i>:183-189</i></span></li>
+      <li><span class="idx">12</span><span class="txt">emotion（上轮表情连续性，非默认值）<i>:191-199</i></span></li>
+      <li><span class="idx">13</span><span class="txt">character_state（动态角色状态）<i>:200</i></span></li>
+      <li><span class="idx">14</span><span class="txt">visual_grounding（仅带图时）<i>:206-213</i></span></li>
+      <li><span class="idx">15</span><span class="txt">尾消息：initiative ｜ user_visual_input ｜ user_input <i>:229-265</i></span></li>
+      <li><span class="idx">→</span><span class="txt">ContextBudget.fit_messages 预算裁剪 → CompiledPrompt <i>:100-105</i></span></li>
+    </ol>
+    <div class="note"><b>为什么时钟锚点排在记忆之前</b>（:160-168 注释）：时钟是唯一的易变 system 块，provider 会缓存未变前缀。早先第 2 条就是锚点时，每分钟都让其后约 1.9k token 的缓存失效（实测 cached 2303 → 0）；静态块前置后为 2176。两个锚点共用同一个 <span class="m">anchor = time_anchor()</span>，避免跨分钟边界产出两个时间。</div>
+    <div class="note"><b>每个静态来源都支持三种模式</b>（PromptConfigStore.resolve，:121）：<span class="m">default</span> 用代码默认内容 ｜ <span class="m">replace</span> 用角色级替换文本 ｜ <span class="m">disabled</span> 不注入。内容为空则整条不进入 messages（:124）。</div>
+  </section>
+
+  <!-- ========== 4 协议与 CharacterIntent ========== -->
+  <section>
+    <h2><span class="chip">4</span>LLM 输出协议 → CharacterIntent 字段</h2>
+    <p class="src">app/runtime/character_intent.py:64-78（dataclass）｜ prompt_compiler.py:269-307（协议文本）</p>
+    <div class="chain">
+      <div class="box violet"><b>协议 JSON 形状</b><div class="m">{"segments":[{"text","emotion","behavior","attention","energy","intensity","contextTags"}],"tool_calls":[],"final_reply"}</div></div>
+    </div>
+    <table>
+      <tr><th>CharacterIntent 字段</th><th>取值域 / 约束</th><th>来源</th></tr>
+      <tr><td class="m">emotion</td><td>24 个词；支持复合 <span class="m">"surface&gt;leak"</span>（如 pout&gt;happy）</td><td class="m">:66 / EMOTIONS :8-13</td></tr>
+      <tr><td class="m">behavior</td><td>13 个词（greet/listen/think/speak/agree/disagree/laugh/idle/comfort/wave/nod/tilt/shrug）</td><td class="m">:67 / :14</td></tr>
+      <tr><td class="m">attention</td><td>user ｜ screen ｜ away ｜ neutral</td><td class="m">:69 / :15</td></tr>
+      <tr><td class="m">intensity / energy</td><td>clamp 到 0.0–1.0；energy 缺省回落 intensity</td><td class="m">:68,70 / :103-104</td></tr>
+      <tr><td class="m">duration_ms</td><td>仅接受 0 &lt; d ≤ 10000，否则 None</td><td class="m">:71 / :122</td></tr>
+      <tr><td class="m">natural_vad</td><td><b>不由 LLM 输出</b>：本地按 emotion 查 EMOTION_VAD 表派生</td><td class="m">:72 / :39-63,113</td></tr>
+      <tr><td class="m">context_tags</td><td>去重、截断 8 个；白名单只有 7 个</td><td class="m">:73 / :25-27,107-110</td></tr>
+      <tr><td class="m">motion_plan</td><td><b>故意不从 LLM 解析</b>：编排时序属于本地导演</td><td class="m">:74 / :126-129</td></tr>
+      <tr><td class="m">leak</td><td>只在属于允许集合且 ≠ 表层情绪时保留</td><td class="m">:78 / :114-115</td></tr>
+    </table>
+    <div class="note red"><b>实测教训</b>（:21-24）：2026-09-11 在 500 个真实回合上统计，模型送来了 <b>97 个不同的 contextTag，其中只有 7 个可用，89 个是惰性的</b>。结论：必须从 <span class="m">CONTEXT_TAGS</span> 这份名单重新生成 prompt 白名单，模型才会遵守"没有就别写"。
+    <br>另有 2 个 tag 是<b>后端自己合成</b>的（<span class="m">semantic_recovery</span> / <span class="m">empty_reply_fallback</span>，:33），它们不属于 LLM 词表，不能被当成"模型自创的标签"。</div>
+    <div class="note"><b>协议第 5 条是硬约束</b>（:277）：绝不输出 Param*、Cubism ID、关键帧、动画/表情文件名、motion 名、motionPlan、naturalVAD。可见表演由本地从 emotion/behavior/energy 派生 —— <b>"编排不是你的活"</b>。</div>
+  </section>
+
+  <!-- ========== 5 DecisionStep 内部 ========== -->
+  <section>
+    <h2><span class="chip">5</span>DecisionStep 内部子链（第 4 步展开）</h2>
+    <p class="src">app/runtime/steps/decision_step.py:135-418（run）</p>
+    <div class="chain">
+      <div class="box violet"><b>PromptCompiler.compile</b><div class="m">:139</div><div class="n">产出 messages + budget</div></div>
+      <div class="arrow">→</div>
+      <div class="box blue"><b>ToolPolicy.filter_schemas</b><div class="m">:171</div><div class="n">按 input_origin 过滤工具</div></div>
+      <div class="arrow">→</div>
+      <div class="box blue"><b>ToolCoordinator.execute_loop</b><div class="m">:211</div><div class="n">最多 3 轮工具调用<br>AGENT_MAX_TOOL_ROUNDS</div></div>
+      <div class="arrow">→</div>
+      <div class="box rose"><b>ResponseValidator</b><div class="m">:240</div><div class="n">未知 emotion → neutral<br>unknown/idle behavior → speak</div></div>
+      <div class="arrow">→</div>
+      <div class="box violet"><b>ResponseInterpreter</b><div class="m">:364</div><div class="n">→ ctx.output.performance</div></div>
+    </div>
+    <div class="sub">失败与修复路径（真实分支）</div>
+    <table>
+      <tr><th>情形</th><th>行为</th><th>位置</th></tr>
+      <tr><td>首轮调用</td><td><b>流式</b>：SegmentStreamParser 一边解析一边 publish，段数组写完即显示文本（早于 TTS/持久化数秒）</td><td class="m">:89-133</td></tr>
+      <tr><td>流式路径不确定</td><td>无 sink / 有 tool_calls / provider 不支持 / 流损坏 → 全部回落非流式 generate()</td><td class="m">:83-87,129-132</td></tr>
+      <tr><td>结构化输出非法</td><td>追加一条 <span class="m">repair_instruction</span> system 消息，<b>temperature=0 只修一次</b></td><td class="m">:253-293</td></tr>
+      <tr><td>修复仍失败</td><td>优先保留原始散文（不让修复改写用户可见回答）；否则用兜底话术</td><td class="m">:320-357</td></tr>
+      <tr><td>兜底话术</td><td>标记 <span class="m">assistant_reply_fallback</span>，<b>且不写入对话历史</b>（写进去会污染后续回合）</td><td class="m">:358-362,414-418</td></tr>
+      <tr><td>视觉回合失败</td><td>抛 <span class="m">VisionRequestError</span>（429 → vision.provider_rate_limited）</td><td class="m">:214-236</td></tr>
+    </table>
+  </section>
+
+  <!-- ========== 6 V3 事件时序 ========== -->
+  <section>
+    <h2><span class="chip">6</span>V3 事件时序</h2>
+    <p class="src">contracts/v3/events.py:322-406 ｜ 52 个注册事件，其中 28 个回合事件</p>
+    <div class="chain stack">
+      <div class="box cyan"><b>入站 inbound</b><div class="m">user.text ｜ user.visual ｜ user.audio.started/chunk/completed/cancelled</div></div>
+      <div class="box violet"><b>turn.started</b></div>
+      <div class="box amber"><b>asr.started → asr.result</b><div class="n">可选；asr.failed 为失败分支</div></div>
+      <div class="box violet"><b>tool.requested → tool.started → tool.result</b><div class="n">可选；tool.failed 为失败分支</div></div>
+      <div class="box violet"><b>assistant.text.started → .chunk → .completed</b><div class="n">assistant.failed 为失败分支</div></div>
+      <div class="box amber"><b>tts.started → tts.audio → tts.completed</b><div class="n">tts.failed / tts.cancelled 为失败/取消分支</div></div>
+      <div class="box violet"><b>character.intent</b><div class="n">渲染器无关的语义事件</div></div>
+      <div class="box green"><b>turn.completed → runtime.status(idle)</b></div>
+      <div class="box red"><b>失败与取消</b><div class="m">turn.failed ｜ turn.cancelled → 同为终态，随后恢复 runtime.status(idle)</div></div>
+    </div>
+    <div class="sub">系统事件（SYSTEM_EVENT_TYPES = 全部注册事件 − 28 个回合事件）</div>
+    <p class="src" style="margin:0">
+      session.open / session.opened / session.closed / session.ping / session.pong<br>
+      runtime.status / runtime.ready / runtime.degraded / service.status<br>
+      configuration.updated / protocol.error / telemetry.batch<br>
+      character.expression / character.motion / character.component / character.snapshot<br>
+      character.suggestion / character.suggestion.accepted / .rejected / character.control.requested<br>
+      management.requested / management.result / management.failed
+    </p>
+    <div class="note red">character.expression / character.motion 老协议仍兼容，但前端不再直接调用控制器 —— 它们必须先在 PresentationIngress 申请通道（orchestration §9.4）。</div>
+  </section>
+
+  <!-- ========== 7 记忆子系统 ========== -->
+  <section>
+    <h2><span class="chip">7</span>记忆子系统内部</h2>
+    <p class="src">app/memory/ ｜ 在线检索与离线抽取共用同一个 SQLite store</p>
+
+    <div class="sub">在线路径 · 回合内</div>
+    <div class="chain">
+      <div class="box green"><b>MemoryRetrieveStep</b><div class="n">检索入口</div></div>
+      <div class="arrow">→</div>
+      <div class="box green"><b>store.py</b><div class="m">SQLite + FTS5<br>facts + 向量 blob</div></div>
+      <div class="arrow">→</div>
+      <div class="box green"><b>retrieval.py</b><div class="m">IDF 加权证据<br>+ 近重复抑制</div></div>
+      <div class="arrow">→</div>
+      <div class="box green"><b>top-5 记忆槽</b><div class="n">每轮只有 5 个槽<br>决定体感的是排序</div></div>
+      <div class="arrow">→</div>
+      <div class="box violet"><b>PromptCompiler</b><div class="m">memory_summary<br>+ relevant_memory</div></div>
+    </div>
+
+    <div class="sub">离线路径 · ticker.py 档期（不在语音环路上）</div>
+    <div class="chain">
+      <div class="box amber"><b>ticker.py</b><div class="n">回合调度 · 每 N 回合</div></div>
+      <div class="arrow">→</div>
+      <div class="box amber"><b>extractor.py</b><div class="n">滚动摘要 + 事实抽取</div></div>
+      <div class="arrow">→</div>
+      <div class="box amber"><b>lifecycle.py</b><div class="n">候选归一化<br>importance 封顶 0.95</div></div>
+      <div class="arrow">→</div>
+      <div class="box amber"><b>merger.py</b><div class="n">LLM 合并近重复</div></div>
+      <div class="arrow">→</div>
+      <div class="box amber"><b>arbitrator.py</b><div class="n">两阶段冲突仲裁<br>propose → judge</div></div>
+      <div class="arrow">→</div>
+      <div class="box green"><b>store.py</b><div class="n">落库 + 重嵌 · 幂等</div></div>
+    </div>
+    <p class="src" style="margin:8px 0 0">
+      reviewer.py：回合后自审，判断本轮是否值得记忆（比批量抽取更轻，每几轮跑一次）<br>
+      reflection.py：周反思 → insights + relationship_style；relationship_style 每轮随 prompt 携带
+    </p>
+
+    <div class="sub">编译记忆 · compiler.py（四段并列汇编，不是链式传递）</div>
+    <div class="chain">
+      <div class="box violet"><b>today.md</b><div class="n">当日摘要</div></div>
+      <div class="box violet"><b>week.md</b><div class="n">本周汇总</div></div>
+      <div class="box violet"><b>facts.md</b><div class="n">重要事实</div></div>
+      <div class="box violet"><b>longterm.md</b><div class="n">长期情况</div></div>
+      <div class="arrow">⇒</div>
+      <div class="box rose"><b>memory.md</b><div class="n">每轮只注入 facts + longterm</div></div>
+    </div>
+
+    <div class="sub">模型与小脑</div>
+    <div class="chain">
+      <div class="box blue"><b>embedder.py — 语义召回</b><div class="n">Qwen3-Embedding-0.6B（INT8 ONNX，1024 维）<br>写入与查询各算一次向量</div></div>
+      <div class="box red"><b>reranker.py — 交叉编码器</b><div class="n">Qwen3-Reranker-0.6B<br>⚠ 已于 2026-09-11 删除（实测无生产消费者）</div></div>
+      <div class="box amber"><b>prototypes.py — 通用原型分类器</b><div class="n">所有"小脑"原型匹配的共用机制<br>emotion_prototypes 情绪二次意见：零触发</div></div>
+    </div>
+    <div class="note">时间语义：state / observed_at / expires_at / decay；decay_memories + expire_memories 挂在离线档期。<br>
+    审计判定：检索精排休眠、情绪原型零触发、retrieval_audit 为死表（reranker 其后于 2026-09-11 整块删除） —— 详见 docs/memory-personality-audit-2026-09-10.md（我引用其结论，未复跑实验）。</div>
+  </section>
+
+  <!-- ========== 8 待机残留染色往返 ========== -->
+  <section>
+    <h2><span class="chip">8</span>待机残留染色：全项目唯一的反向线（完整往返）</h2>
+    <p class="src">frontend/src/character/performance/ResidueIdleTint.ts ｜ app/runtime/management.py:774-833</p>
+    <div class="chain stack">
+      <div class="box cyan"><b>① 前端进入待机（幂等节流）</b><div class="m">refreshResidueTint()：MIN_INTERVAL_MS = 90_000；DEFAULT_TIMEOUT_MS = 500</div><div class="n">ResidueIdleTint.ts:20-21,47-54</div></div>
+      <div class="box cyan"><b>② 发命令：空载荷</b><div class="m">_request('classify_residue')   ← 前端不持有对话记录</div><div class="n">ResidueIdleTint.ts:57</div></div>
+      <div class="box amber"><b>③ 后端自取最近 6 回合</b><div class="m">get_turn_recorder().list_turns(limit=6) → reversed → 取 summary → join</div><div class="n">management.py:800-810</div></div>
+      <div class="box amber"><b>④ 截断到 800 字后原型分类</b><div class="m">PrototypeClassifier.rank(joined[:800]) → argmax 出 label + score</div><div class="n">management.py:814-817</div></div>
+      <div class="box amber"><b>⑤ 查 idle_profiles[label]</b><div class="m">config/conversation_residue_prototypes.json</div><div class="n">management.py:820-832</div></div>
+      <div class="box cyan"><b>⑥ 回前端折叠进待机</b><div class="m">residueEnergyScale(profile) 缩放待机能量；residuePoolEmotion 给动作池染色</div><div class="n">ResidueIdleTint.ts:79-89</div></div>
+      <div class="box red"><b>⑦ 失败开放</b><div class="m">超时 500ms ／ 异常 ／ matched!==true → 保留旧染色（null = 现有行为）</div><div class="n">ResidueIdleTint.ts:1-5,51</div></div>
+    </div>
+    <div class="note red"><b>两个已知缺口（来自审计，我未复跑）</b>：<br>
+    ① <span class="m">rank()</span> <b>不过门槛</b>（prototypes.py:290-298），而 <span class="m">classify()</span> 过 <span class="m">RERANKER_MIN_SCORE=0.15</span>。同一份分数，两个消费者用了不一致的纪律 —— 实机残留分数 0.042–0.064，按 classify 的门规应全部弃权。<br>
+    ② 前端只给 500ms 预算，而"20 对 + 800 字上下文 + 一次向量编码"能否稳进 500ms <b>没有测量记录</b>。</div>
+  </section>
+
+  <!-- ========== 9 前端每帧循环 ========== -->
+  <section>
+    <h2><span class="chip">9</span>前端每帧循环的真实顺序（controllers.ts update）</h2>
+    <p class="src">frontend/src/character/controllers.ts:1155-1414 ｜ 注释原文："SUBMITS contributions to the mixer"</p>
+    <table>
+      <tr><th>阶段</th><th>做了什么</th><th>优先级 / 模式</th></tr>
+      <tr><td><span class="pill v">Step 1</span>重置帧</td><td class="m">mixer.resetFrame()；adapter.getPoseContributions() → submitPartOpacity</td><td class="m">pose p=10</td></tr>
+      <tr><td>↳ 导演补拍</td><td class="m">performanceDirector.update() → submitPresentation(source='llm', owner='turn:…:performance', leaseMs=cue.durationMs??1200)</td><td class="m">:1169-1175</td></tr>
+      <tr><td>↳ 情绪/VAD</td><td class="m">vad.update(dt) → vadSnapshot</td><td class="m">:1176</td></tr>
+      <tr><td>↳ 鼠标追踪</td><td class="m">embodiedTracking.update(dt)；带符号校正 eyeBallYSign / angleXSign / angleYSign</td><td class="m">:1178-1190</td></tr>
+      <tr><td>↳ 注意力</td><td class="m">attention.update(dt) → explicitAttention</td><td class="m">:1191</td></tr>
+      <tr><td>↳ 通道封锁</td><td class="m">motionArbiter.ownsExclusiveChannel(ch) → blockedAmbientChannels（head/body/gaze）</td><td class="m">:1192-1195</td></tr>
+      <tr><td>↳ 口型采样</td><td class="m">lipSync.update(dt) → lipSyncFrame.value（同时作为 ambient 的 audioLevel）</td><td class="m">:1198</td></tr>
+      <tr><td>↳ 环境层</td><td class="m">performanceCoordinator.update(dt, {...}) → submitLogicalLayer('ambient_performance')</td><td class="m">priority 24</td></tr>
+      <tr><td>↳ 校准（可选）</td><td class="m">calibration.values() + rawValues() + rawRestores()</td><td class="m">priority 90–95</td></tr>
+      <tr><td>↳ 私有情绪</td><td class="m">privateEmotion.update(...) → mixer.submit（跳过 expression 已占用的参数）</td><td class="m">p=42, mode add</td></tr>
+      <tr><td><span class="pill v">Step 2</span>表情插值</td><td class="m">paramCtrl.update() → expr:* 贡献</td><td class="m">channel expression</td></tr>
+      <tr><td><span class="pill v">Step 3</span>待机动画</td><td class="m">idleCtrl.update(dt)；sleepAmount&gt;0.01 时按困倦放慢眨眼/呼吸</td><td class="m">:1282-1294</td></tr>
+      <tr><td><span class="pill v">Step 4a</span>眨眼</td><td class="m">idleCtrl.getBlinkParams(ambientFrame.eyeClose)</td><td class="m">p=40, mode multiply</td></tr>
+      <tr><td><span class="pill v">Step 4b</span>呼吸</td><td class="m">mixer.setParams('breath', idleCtrl.getBreathParams())</td><td class="m">p=20</td></tr>
+      <tr><td>↳ FACS 脸</td><td class="m">parameterResolver.values(ambientFrame.faceValues) → facs:*</td><td class="m">p=72, mode add</td></tr>
+      <tr><td><span class="pill v">Step 4c</span>口型</td><td class="m">音频活跃时 lip_sync 独占 mouth.open</td><td class="m">:1331-1334</td></tr>
+      <tr><td><span class="pill v">Step 4d</span>校准部件</td><td class="m">calibration rawPartValues / rawPartRestores → submitPartOpacity</td><td class="m">p=95</td></tr>
+      <tr><td><span class="pill v">Step 5</span>动作</td><td class="m">motionArbiter.drainDueSteps()（expression/motion/attention/behavior 四型）→ update(dt) → drainNativeContributions()</td><td class="m">:1354-1407</td></tr>
+      <tr><td><span class="pill r">之后</span>由动画循环负责</td><td class="m">mixer.resolve() → mixer.apply(adapter) → adapter.updateModel() → render(handle)</td><td class="m">:1147-1154</td></tr>
+    </table>
+    <div class="note"><b>关键边界</b>：<span class="m">update()</span> 只负责<b>提交贡献</b>，不负责 resolve/apply/render —— 这三步由动画循环调用。所以"每帧顺序"和"参数最终值"是两个不同阶段，调试时要分清。</div>
+  </section>
+
+  <!-- ========== 10 写入链与硬规则 ========== -->
+  <section>
+    <h2><span class="chip">10</span>最终写入链与硬规则</h2>
+    <p class="src">ARCHITECTURE.md:141-150 ｜ orchestration §9.6、§16</p>
+    <div class="chain">
+      <div class="box violet"><b>CharacterIntent</b><div class="n">语义，来源权威 100/80/60/50</div></div>
+      <div class="arrow">→</div>
+      <div class="box violet"><b>PresentationIngress</b><div class="m">expression ｜ motion ｜ attention<br>租约 + 部分接纳</div></div>
+      <div class="arrow">→</div>
+      <div class="box blue"><b>CharacterBehaviorResolver</b><div class="n">语义 → 逻辑表现计划<br>永不写 Cubism 参数</div></div>
+      <div class="arrow">→</div>
+      <div class="box blue"><b>CharacterPerformancePolicy</b><div class="n">能力筛选</div></div>
+      <div class="arrow">→</div>
+      <div class="box blue"><b>控制器群</b><div class="n">Expression / Attention / MotionArbiter / LipSync / Speech / AutonomousAttention / BodySway / LeakArc / Residue</div></div>
+      <div class="arrow">→</div>
+      <div class="box green"><b>ParameterMixer</b><div class="n">每帧唯一仲裁点</div></div>
+      <div class="arrow">→</div>
+      <div class="box green"><b>Live2DModelAdapter</b><div class="n">唯一允许调用 Cubism SDK 的类</div></div>
+      <div class="arrow">→</div>
+      <div class="box slate"><b>Cubism</b><div class="n">模型参数最终写入</div></div>
+    </div>
+    <div class="note red"><b>禁止绕行清单</b>（orchestration §16 摘要）：LLM 不得输出 Param ID / 关键帧 / exp3 / motion3 文件名；新事件源不得直调 applyIntent；新控制器不得绕过 ParameterMixer 写 Cubism；不得新增全局 mood/persona 单例；不得只跑构建就宣布动作自然。</div>
+  </section>
+
+</div>
+</body>
+</html>

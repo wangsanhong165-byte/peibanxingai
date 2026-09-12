@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Aurora 运行时架构 — 详细版</title>
+<style>html,body{margin:0;padding:0;background:#fff}svg{display:block}</style>
+</head>
+<body>
+<svg width="2000" height="1520" viewBox="0 0 2000 1520"
+     xmlns="http://www.w3.org/2000/svg"
+     font-family="Microsoft YaHei, Segoe UI, system-ui, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+    <marker id="ap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker>
+  </defs>
+  <rect width="2000" height="1520" fill="#ffffff"/>
+
+  <text x="50" y="58" font-size="27" font-weight="700" fill="#0f172a">Aurora 运行时架构 · 详细版</text>
+  <text x="50" y="86" font-size="13" fill="#64748b">五个区块：进程拓扑 / 回合 8 Step / V3 事件时序 / 记忆子系统 / 前端表现链。每条事实附 file:line，可核查。</text>
+
+  <!-- ================= ① 进程与端口拓扑 ================= -->
+  <rect x="50" y="110" width="1030" height="320" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="70" y="144" font-size="16" font-weight="700" fill="#0f172a">① 进程与端口拓扑</text>
+  <text x="70" y="165" font-size="11.5" fill="#64748b">config/services.json ｜ 启动顺序按 startup_priority：llm(10) → bridge(30) → gsvi(100) → tts(110) → asr(120)</text>
+
+  <!-- row1 -->
+  <rect x="70" y="180" width="314" height="92" rx="8" fill="#eef2ff" stroke="#6366f1"/>
+  <text x="84" y="203" font-size="13" font-weight="700" fill="#312e81">llm · 文本智能</text>
+  <text x="84" y="222" font-size="11" fill="#3730a3" font-family="Consolas,monospace">127.0.0.1:19202</text>
+  <text x="84" y="240" font-size="10.5" fill="#4338ca">health /health · timeout 30s</text>
+  <text x="84" y="256" font-size="10.5" fill="#4338ca">priority 10 · 无依赖 · isolate</text>
+  <text x="84" y="270" font-size="10" fill="#6366f1">profiles: backend/electron/full</text>
+
+  <rect x="408" y="180" width="314" height="92" rx="8" fill="#ecfdf5" stroke="#059669"/>
+  <text x="422" y="203" font-size="13" font-weight="700" fill="#064e3b">bridge · 角色连接</text>
+  <text x="422" y="222" font-size="11" fill="#065f46" font-family="Consolas,monospace">127.0.0.1:19206</text>
+  <text x="422" y="240" font-size="10.5" fill="#047857">health: null（无健康探测）</text>
+  <text x="422" y="256" font-size="10.5" fill="#047857">priority 30 · depends_on: llm</text>
+  <text x="422" y="270" font-size="10" fill="#059669">profiles: web/backend/electron/full</text>
+
+  <rect x="746" y="180" width="314" height="92" rx="8" fill="#f1f5f9" stroke="#64748b"/>
+  <text x="760" y="203" font-size="13" font-weight="700" fill="#0f172a">frontend · 开发界面</text>
+  <text x="760" y="222" font-size="11" fill="#334155" font-family="Consolas,monospace">127.0.0.1:5173</text>
+  <text x="760" y="240" font-size="10.5" fill="#475569">Vite 开发服务器 · strictPort</text>
+  <text x="760" y="256" font-size="10.5" fill="#475569">depends_on: bridge</text>
+  <text x="760" y="270" font-size="10" fill="#64748b">profile: full</text>
+
+  <line x1="384" y1="226" x2="404" y2="226" stroke="#475569" stroke-width="1.8" marker-end="url(#a)"/>
+  <line x1="722" y1="226" x2="742" y2="226" stroke="#475569" stroke-width="1.8" marker-end="url(#a)"/>
+
+  <!-- row2 -->
+  <rect x="70" y="288" width="314" height="92" rx="8" fill="#fef3c7" stroke="#d97706"/>
+  <text x="84" y="311" font-size="13" font-weight="700" fill="#78350f">gsvi · 语音模型</text>
+  <text x="84" y="330" font-size="11" fill="#92400e" font-family="Consolas,monospace">127.0.0.1:19205</text>
+  <text x="84" y="348" font-size="10.5" fill="#a16207">GPT-SoVITS v2Pro · health /ready</text>
+  <text x="84" y="364" font-size="10.5" fill="#a16207">priority 100 · timeout 180s</text>
+  <text x="84" y="378" font-size="10" fill="#d97706">failure_policy: isolate（可选）</text>
+
+  <rect x="408" y="288" width="314" height="92" rx="8" fill="#fef3c7" stroke="#d97706"/>
+  <text x="422" y="311" font-size="13" font-weight="700" fill="#78350f">tts · 语音合成</text>
+  <text x="422" y="330" font-size="11" fill="#92400e" font-family="Consolas,monospace">127.0.0.1:19203</text>
+  <text x="422" y="348" font-size="10.5" fill="#a16207">health /health · warmup /warmup</text>
+  <text x="422" y="364" font-size="10.5" fill="#a16207">priority 110 · depends_on: gsvi</text>
+  <text x="422" y="378" font-size="10" fill="#d97706">failure_policy: isolate</text>
+
+  <rect x="746" y="288" width="314" height="92" rx="8" fill="#fef2f2" stroke="#dc2626"/>
+  <text x="760" y="311" font-size="13" font-weight="700" fill="#7f1d1d">asr · 语音识别</text>
+  <text x="760" y="330" font-size="11" fill="#991b1b" font-family="Consolas,monospace">127.0.0.1:19201</text>
+  <text x="760" y="348" font-size="10.5" fill="#b91c1c">Qwen3-ASR-0.6B · health /health</text>
+  <text x="760" y="364" font-size="10.5" fill="#b91c1c">priority 120 · depends_on: 无</text>
+  <text x="760" y="378" font-size="10" fill="#dc2626">⚠ 原 depends_on tts 已被删（审计 §8.4-2）</text>
+
+  <line x1="384" y1="334" x2="404" y2="334" stroke="#475569" stroke-width="1.8" marker-end="url(#a)"/>
+  <text x="70" y="404" font-size="11" fill="#334155">全部服务带 fallback_ports（+19300 / +19400）与 dynamic_port：端口被占用时由 Supervisor 选择备用端口并把实际端点注入后续服务。</text>
+  <text x="70" y="420" font-size="11" fill="#334155">就绪 ≠ 进程存在：readiness=true 的服务需完成模型加载/预热后由生命周期事件确认。</text>
+
+  <!-- ================= ② 回合 8 Step ================= -->
+  <rect x="50" y="450" width="1030" height="400" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="70" y="484" font-size="16" font-weight="700" fill="#0f172a">② 回合内部：8 个 Step 顺序执行</text>
+  <text x="70" y="505" font-size="11.5" fill="#64748b" font-family="Consolas,monospace">app/runtime/runtime.py:161-168 ｜ 唯一入口 CharacterRuntime.handle_turn(TurnInput)</text>
+
+  <rect x="70" y="520" width="234" height="104" rx="8" fill="#e0e7ff" stroke="#6366f1"/>
+  <text x="82" y="545" font-size="12.5" font-weight="700" fill="#312e81">1 · ASRStep</text>
+  <text x="82" y="564" font-size="10" fill="#4338ca" font-family="Consolas,monospace">asr_step.py</text>
+  <text x="82" y="584" font-size="11" fill="#3730a3">语音转写</text>
+  <text x="82" y="602" font-size="10" fill="#6366f1">providers["asr"]</text>
+  <text x="82" y="618" font-size="10" fill="#6366f1">文本回合直接跳过</text>
+
+  <rect x="322" y="520" width="234" height="104" rx="8" fill="#e0e7ff" stroke="#6366f1"/>
+  <text x="334" y="545" font-size="12.5" font-weight="700" fill="#312e81">2 · CharacterStep</text>
+  <text x="334" y="564" font-size="10" fill="#4338ca" font-family="Consolas,monospace">character_step.py</text>
+  <text x="334" y="584" font-size="11" fill="#3730a3">角色上下文装配</text>
+  <text x="334" y="602" font-size="10" fill="#6366f1">人格 Persona → prompt_context</text>
+
+  <rect x="574" y="520" width="234" height="104" rx="8" fill="#d1fae5" stroke="#059669"/>
+  <text x="586" y="545" font-size="12.5" font-weight="700" fill="#064e3b">3 · MemoryRetrieveStep</text>
+  <text x="586" y="564" font-size="10" fill="#047857" font-family="Consolas,monospace">memory_retrieve_step.py</text>
+  <text x="586" y="584" font-size="11" fill="#065f46">记忆检索</text>
+  <text x="586" y="602" font-size="10" fill="#059669">providers["memory"]</text>
+  <text x="586" y="618" font-size="10" fill="#059669">产出 5 个记忆槽</text>
+
+  <rect x="826" y="520" width="234" height="104" rx="8" fill="#ede9fe" stroke="#8b5cf6"/>
+  <text x="838" y="545" font-size="12.5" font-weight="700" fill="#4c1d95">4 · DecisionStep</text>
+  <text x="838" y="564" font-size="10" fill="#5b21b6" font-family="Consolas,monospace">decision_step.py</text>
+  <text x="838" y="584" font-size="11" fill="#5b21b6">薄编排器</text>
+  <text x="838" y="602" font-size="10" fill="#7c3aed">PromptCompiler → LLM</text>
+  <text x="838" y="618" font-size="10" fill="#7c3aed">→ ToolCoordinator → response</text>
+
+  <line x1="304" y1="572" x2="318" y2="572" stroke="#475569" stroke-width="1.8" marker-end="url(#a)"/>
+  <line x1="556" y1="572" x2="570" y2="572" stroke="#475569" stroke-width="1.8" marker-end="url(#a)"/>
+  <line x1="808" y1="572" x2="822" y2="572" stroke="#475569" stroke-width="1.8" marker-end="url(#a)"/>
+
+  <rect x="70" y="644" width="234" height="104" rx="8" fill="#fce7f3" stroke="#db2777"/>
+  <text x="82" y="669" font-size="12.5" font-weight="700" fill="#831843">5 · EmotionStep</text>
+  <text x="82" y="688" font-size="10" fill="#9d174d" font-family="Consolas,monospace">emotion_step.py</text>
+  <text x="82" y="708" font-size="11" fill="#9d174d">分析回复文本更新情绪</text>
+  <text x="82" y="726" font-size="10" fill="#db2777">情绪变化在本回合内暂存</text>
+
+  <rect x="322" y="644" width="234" height="104" rx="8" fill="#fef3c7" stroke="#d97706"/>
+  <text x="334" y="669" font-size="12.5" font-weight="700" fill="#78350f">6 · TTSStep</text>
+  <text x="334" y="688" font-size="10" fill="#92400e" font-family="Consolas,monospace">tts_step.py</text>
+  <text x="334" y="708" font-size="11" fill="#a16207">合成语音</text>
+  <text x="334" y="726" font-size="10" fill="#d97706">服务不可用时记录并继续</text>
+
+  <rect x="574" y="644" width="234" height="104" rx="8" fill="#ede9fe" stroke="#8b5cf6"/>
+  <text x="586" y="669" font-size="12.5" font-weight="700" fill="#4c1d95">7 · Live2DStep</text>
+  <text x="586" y="688" font-size="10" fill="#5b21b6" font-family="Consolas,monospace">live2d_step.py</text>
+  <text x="586" y="708" font-size="11" fill="#5b21b6">产出 CharacterIntent</text>
+  <text x="586" y="726" font-size="10" fill="#7c3aed">只含语义字段，无 Cubism 参数</text>
+
+  <rect x="826" y="644" width="234" height="104" rx="8" fill="#d1fae5" stroke="#059669"/>
+  <text x="838" y="669" font-size="12.5" font-weight="700" fill="#064e3b">8 · MemorySaveStep</text>
+  <text x="838" y="688" font-size="10" fill="#047857" font-family="Consolas,monospace">memory_save_step.py</text>
+  <text x="838" y="708" font-size="11" fill="#065f46">持久化本回合记忆</text>
+  <text x="838" y="726" font-size="10" fill="#059669">软失败：只加 warning</text>
+
+  <polyline points="943,624 943,634 187,634 187,640" fill="none" stroke="#475569" stroke-width="1.8" marker-end="url(#a)"/>
+  <line x1="304" y1="696" x2="318" y2="696" stroke="#475569" stroke-width="1.8" marker-end="url(#a)"/>
+  <line x1="556" y1="696" x2="570" y2="696" stroke="#475569" stroke-width="1.8" marker-end="url(#a)"/>
+  <line x1="808" y1="696" x2="822" y2="696" stroke="#475569" stroke-width="1.8" marker-end="url(#a)"/>
+
+  <rect x="70" y="766" width="990" height="68" rx="8" fill="#fff7ed" stroke="#ea580c"/>
+  <text x="84" y="790" font-size="12" font-weight="700" fill="#7c2d12">事务边界（app/domain/character_self.py）</text>
+  <text x="84" y="809" font-size="11" fill="#9a3412" font-family="Consolas,monospace">begin_turn() → pipeline.run(turn) → 成功 commit_turn() ｜ 失败 rollback_turn()（精确恢复到 turn 前状态）</text>
+  <text x="84" y="826" font-size="11" fill="#9a3412">一步只提交一次角色状态；正常路径不在 Step 内重复 save_character_state。</text>
+
+  <!-- ================= ③ V3 事件时序 ================= -->
+  <rect x="1100" y="110" width="850" height="700" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="1120" y="144" font-size="16" font-weight="700" fill="#0f172a">③ V3 事件时序</text>
+  <text x="1120" y="165" font-size="11.5" fill="#64748b" font-family="Consolas,monospace">contracts/v3/events.py:322-406 ｜ 52 个注册事件，其中 28 个回合事件</text>
+
+  <line x1="1140" y1="190" x2="1140" y2="470" stroke="#cbd5e1" stroke-width="2"/>
+
+  <circle cx="1140" cy="200" r="7" fill="#0891b2"/>
+  <text x="1160" y="197" font-size="11.5" font-weight="700" fill="#0f172a">入站（inbound）</text>
+  <text x="1160" y="214" font-size="10.5" fill="#475569" font-family="Consolas,monospace">user.text ｜ user.visual ｜ user.audio.started/chunk/completed/cancelled</text>
+
+  <circle cx="1140" cy="240" r="7" fill="#6366f1"/>
+  <text x="1160" y="244" font-size="11.5" font-weight="700" fill="#312e81" font-family="Consolas,monospace">turn.started</text>
+
+  <circle cx="1140" cy="276" r="7" fill="#f59e0b"/>
+  <text x="1160" y="280" font-size="11.5" font-weight="700" fill="#78350f" font-family="Consolas,monospace">asr.started → asr.result</text>
+  <text x="1160" y="296" font-size="10" fill="#b45309" font-family="Consolas,monospace">（可选，asr.failed 为失败分支）</text>
+
+  <circle cx="1140" cy="320" r="7" fill="#7c3aed"/>
+  <text x="1160" y="324" font-size="11.5" font-weight="700" fill="#4c1d95" font-family="Consolas,monospace">tool.requested → tool.started → tool.result</text>
+  <text x="1160" y="340" font-size="10" fill="#6d28d9" font-family="Consolas,monospace">（可选，tool.failed 为失败分支）</text>
+
+  <circle cx="1140" cy="364" r="7" fill="#7c3aed"/>
+  <text x="1160" y="368" font-size="11.5" font-weight="700" fill="#4c1d95" font-family="Consolas,monospace">assistant.text.started → .chunk → .completed</text>
+  <text x="1160" y="384" font-size="10" fill="#6d28d9" font-family="Consolas,monospace">（assistant.failed 为失败分支）</text>
+
+  <circle cx="1140" cy="408" r="7" fill="#d97706"/>
+  <text x="1160" y="412" font-size="11.5" font-weight="700" fill="#78350f" font-family="Consolas,monospace">tts.started → tts.audio → tts.completed</text>
+  <text x="1160" y="428" font-size="10" fill="#b45309" font-family="Consolas,monospace">（tts.failed / tts.cancelled 为失败/取消分支）</text>
+
+  <circle cx="1140" cy="452" r="7" fill="#7c3aed"/>
+  <text x="1160" y="456" font-size="11.5" font-weight="700" fill="#4c1d95" font-family="Consolas,monospace">character.intent ← 渲染器无关的语义事件</text>
+
+  <line x1="1140" y1="470" x2="1140" y2="510" stroke="#cbd5e1" stroke-width="2"/>
+  <circle cx="1140" cy="498" r="7" fill="#059669"/>
+  <text x="1160" y="502" font-size="11.5" font-weight="700" fill="#064e3b" font-family="Consolas,monospace">turn.completed → runtime.status(idle)</text>
+
+  <rect x="1120" y="528" width="810" height="46" rx="8" fill="#fef2f2" stroke="#dc2626"/>
+  <text x="1134" y="548" font-size="11.5" font-weight="700" fill="#7f1d1d">失败与取消分支</text>
+  <text x="1134" y="566" font-size="11" fill="#991b1b" font-family="Consolas,monospace">turn.failed ｜ turn.cancelled → 同为终态，随后恢复 runtime.status(idle)</text>
+
+  <rect x="1120" y="588" width="810" height="204" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="1134" y="610" font-size="12" font-weight="700" fill="#0f172a">系统事件（SYSTEM_EVENT_TYPES = 全部注册事件 − 28 个回合事件）</text>
+  <text x="1134" y="632" font-size="10.5" fill="#334155" font-family="Consolas,monospace">session.open / session.opened / session.closed / session.ping / session.pong</text>
+  <text x="1134" y="650" font-size="10.5" fill="#334155" font-family="Consolas,monospace">runtime.status / runtime.ready / runtime.degraded / service.status</text>
+  <text x="1134" y="668" font-size="10.5" fill="#334155" font-family="Consolas,monospace">configuration.updated / protocol.error / telemetry.batch</text>
+  <text x="1134" y="686" font-size="10.5" fill="#334155" font-family="Consolas,monospace">character.expression / character.motion / character.component</text>
+  <text x="1134" y="704" font-size="10.5" fill="#334155" font-family="Consolas,monospace">character.snapshot / character.suggestion / character.control.requested</text>
+  <text x="1134" y="722" font-size="10.5" fill="#334155" font-family="Consolas,monospace">character.suggestion.accepted / .rejected</text>
+  <text x="1134" y="740" font-size="10.5" fill="#334155" font-family="Consolas,monospace">management.requested / management.result / management.failed</text>
+  <text x="1134" y="764" font-size="10.5" fill="#dc2626">注意：character.expression / character.motion 老协议仍兼容，但前端不再直接调用控制器 ——</text>
+  <text x="1134" y="782" font-size="10.5" fill="#dc2626">它们必须先在 PresentationIngress 申请通道（orchestration §9.4）。</text>
+
+  <!-- ================= ④ 记忆子系统 ================= -->
+  <rect x="50" y="870" width="1030" height="610" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="70" y="904" font-size="16" font-weight="700" fill="#0f172a">④ 记忆子系统内部</text>
+  <text x="70" y="925" font-size="11.5" fill="#64748b" font-family="Consolas,monospace">app/memory/ ｜ 在线检索与离线抽取共用同一个 SQLite store</text>
+
+  <text x="70" y="958" font-size="12.5" font-weight="700" fill="#065f46">在线路径 · 回合内（MemoryRetrieveStep）</text>
+  <rect x="90" y="968" width="178" height="62" rx="7" fill="#d1fae5" stroke="#059669"/>
+  <text x="101" y="989" font-size="10.5" font-weight="700" fill="#064e3b">MemoryRetrieveStep</text>
+  <text x="101" y="1007" font-size="10" fill="#047857">检索入口</text>
+  <text x="101" y="1023" font-size="10" fill="#047857">providers["memory"]</text>
+
+  <rect x="284" y="968" width="178" height="62" rx="7" fill="#d1fae5" stroke="#059669"/>
+  <text x="295" y="989" font-size="10.5" font-weight="700" fill="#064e3b">store.py</text>
+  <text x="295" y="1007" font-size="10" fill="#047857">SQLite + FTS5</text>
+  <text x="295" y="1023" font-size="10" fill="#047857">facts + 向量 blob</text>
+
+  <rect x="478" y="968" width="178" height="62" rx="7" fill="#d1fae5" stroke="#059669"/>
+  <text x="489" y="989" font-size="10.5" font-weight="700" fill="#064e3b">retrieval.py</text>
+  <text x="489" y="1007" font-size="10" fill="#047857">IDF 加权证据</text>
+  <text x="489" y="1023" font-size="10" fill="#047857">+ 近重复抑制</text>
+
+  <rect x="672" y="968" width="178" height="62" rx="7" fill="#d1fae5" stroke="#059669"/>
+  <text x="683" y="989" font-size="10.5" font-weight="700" fill="#064e3b">top-5 记忆槽</text>
+  <text x="683" y="1007" font-size="10" fill="#047857">每轮只有 5 个槽</text>
+  <text x="683" y="1023" font-size="10" fill="#047857">决定体感的是排序</text>
+
+  <rect x="866" y="968" width="178" height="62" rx="7" fill="#ede9fe" stroke="#8b5cf6"/>
+  <text x="877" y="989" font-size="10.5" font-weight="700" fill="#4c1d95">PromptCompiler</text>
+  <text x="877" y="1007" font-size="10" fill="#5b21b6">注入 relevant_memory</text>
+  <text x="877" y="1023" font-size="10" fill="#5b21b6">+ memory_summary</text>
+
+  <line x1="268" y1="999" x2="280" y2="999" stroke="#475569" stroke-width="1.6" marker-end="url(#a)"/>
+  <line x1="462" y1="999" x2="474" y2="999" stroke="#475569" stroke-width="1.6" marker-end="url(#a)"/>
+  <line x1="656" y1="999" x2="668" y2="999" stroke="#475569" stroke-width="1.6" marker-end="url(#a)"/>
+  <line x1="850" y1="999" x2="862" y2="999" stroke="#475569" stroke-width="1.6" marker-end="url(#a)"/>
+
+  <text x="70" y="1062" font-size="12.5" font-weight="700" fill="#7c2d12">离线路径 · ticker.py 档期（不在语音环路上）</text>
+  <rect x="90" y="1072" width="148" height="62" rx="7" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="100" y="1093" font-size="10.5" font-weight="700" fill="#7c2d12">ticker.py</text>
+  <text x="100" y="1111" font-size="10" fill="#9a3412">回合调度</text>
+  <text x="100" y="1127" font-size="10" fill="#9a3412">每 N 回合触发</text>
+
+  <rect x="252" y="1072" width="148" height="62" rx="7" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="262" y="1093" font-size="10.5" font-weight="700" fill="#7c2d12">extractor.py</text>
+  <text x="262" y="1111" font-size="10" fill="#9a3412">滚动摘要</text>
+  <text x="262" y="1127" font-size="10" fill="#9a3412">+ 事实抽取</text>
+
+  <rect x="414" y="1072" width="148" height="62" rx="7" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="424" y="1093" font-size="10.5" font-weight="700" fill="#7c2d12">lifecycle.py</text>
+  <text x="424" y="1111" font-size="10" fill="#9a3412">候选归一化</text>
+  <text x="424" y="1127" font-size="10" fill="#9a3412">importance 封顶 0.95</text>
+
+  <rect x="576" y="1072" width="148" height="62" rx="7" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="586" y="1093" font-size="10.5" font-weight="700" fill="#7c2d12">merger.py</text>
+  <text x="586" y="1111" font-size="10" fill="#9a3412">合并近重复</text>
+  <text x="586" y="1127" font-size="10" fill="#9a3412">LLM 裁决</text>
+
+  <rect x="738" y="1072" width="148" height="62" rx="7" fill="#ffedd5" stroke="#ea580c"/>
+  <text x="748" y="1093" font-size="10.5" font-weight="700" fill="#7c2d12">arbitrator.py</text>
+  <text x="748" y="1111" font-size="10" fill="#9a3412">两阶段冲突仲裁</text>
+  <text x="748" y="1127" font-size="10" fill="#9a3412">propose → judge</text>
+
+  <rect x="900" y="1072" width="148" height="62" rx="7" fill="#d1fae5" stroke="#059669"/>
+  <text x="910" y="1093" font-size="10.5" font-weight="700" fill="#064e3b">store.py</text>
+  <text x="910" y="1111" font-size="10" fill="#047857">落库 + 重嵌</text>
+  <text x="910" y="1127" font-size="10" fill="#047857">幂等</text>
+
+  <line x1="238" y1="1103" x2="248" y2="1103" stroke="#475569" stroke-width="1.6" marker-end="url(#a)"/>
+  <line x1="400" y1="1103" x2="410" y2="1103" stroke="#475569" stroke-width="1.6" marker-end="url(#a)"/>
+  <line x1="562" y1="1103" x2="572" y2="1103" stroke="#475569" stroke-width="1.6" marker-end="url(#a)"/>
+  <line x1="724" y1="1103" x2="734" y2="1103" stroke="#475569" stroke-width="1.6" marker-end="url(#a)"/>
+  <line x1="886" y1="1103" x2="896" y2="1103" stroke="#475569" stroke-width="1.6" marker-end="url(#a)"/>
+
+  <text x="90" y="1157" font-size="10.5" fill="#9a3412">另有 reviewer.py：回合后自审，判断本轮是否值得记忆（比批量抽取更轻，每几轮跑一次）。</text>
+  <text x="90" y="1174" font-size="10.5" fill="#9a3412">reflection.py：周反思 → insights + relationship_style，其中 relationship_style 每轮随 prompt 携带。</text>
+
+  <text x="70" y="1208" font-size="12.5" font-weight="700" fill="#4c1d95">编译记忆 · compiler.py（四段）</text>
+  <rect x="90" y="1218" width="178" height="56" rx="7" fill="#ede9fe" stroke="#8b5cf6"/>
+  <text x="101" y="1240" font-size="10.5" font-weight="700" fill="#4c1d95">today.md</text>
+  <text x="101" y="1258" font-size="10" fill="#5b21b6">当日摘要</text>
+
+  <rect x="284" y="1218" width="178" height="56" rx="7" fill="#ede9fe" stroke="#8b5cf6"/>
+  <text x="295" y="1240" font-size="10.5" font-weight="700" fill="#4c1d95">week.md</text>
+  <text x="295" y="1258" font-size="10" fill="#5b21b6">本周汇总</text>
+
+  <rect x="478" y="1218" width="178" height="56" rx="7" fill="#ede9fe" stroke="#8b5cf6"/>
+  <text x="489" y="1240" font-size="10.5" font-weight="700" fill="#4c1d95">facts.md</text>
+  <text x="489" y="1258" font-size="10" fill="#5b21b6">重要事实</text>
+
+  <rect x="672" y="1218" width="178" height="56" rx="7" fill="#ede9fe" stroke="#8b5cf6"/>
+  <text x="683" y="1240" font-size="10.5" font-weight="700" fill="#4c1d95">longterm.md</text>
+  <text x="683" y="1258" font-size="10" fill="#5b21b6">长期情况</text>
+
+  <rect x="866" y="1218" width="178" height="56" rx="7" fill="#fce7f3" stroke="#db2777"/>
+  <text x="877" y="1240" font-size="10.5" font-weight="700" fill="#831843">memory.md</text>
+  <text x="877" y="1258" font-size="10" fill="#9d174d">每轮只注入 facts + longterm</text>
+
+  <line x1="90" y1="1290" x2="856" y2="1290" stroke="#8b5cf6" stroke-width="1.4"/>
+  <line x1="856" y1="1290" x2="862" y2="1246" stroke="#8b5cf6" stroke-width="1.4" marker-end="url(#a)"/>
+  <text x="300" y="1302" font-size="10.5" fill="#6d28d9">四段并列汇编（不是链式传递）→ 写入 data/memory/compiled/&lt;角色&gt;/</text>
+
+  <text x="70" y="1306" font-size="12.5" font-weight="700" fill="#0f172a">模型与小脑</text>
+  <rect x="90" y="1316" width="306" height="72" rx="7" fill="#eef2ff" stroke="#6366f1"/>
+  <text x="101" y="1337" font-size="10.5" font-weight="700" fill="#312e81">embedder.py — 语义召回</text>
+  <text x="101" y="1355" font-size="10" fill="#4338ca">Qwen3-Embedding-0.6B（INT8 ONNX，1024 维）</text>
+  <text x="101" y="1372" font-size="10" fill="#4338ca">写入与查询各算一次向量</text>
+
+  <rect x="416" y="1316" width="306" height="72" rx="7" fill="#fef2f2" stroke="#dc2626"/>
+  <text x="427" y="1337" font-size="10.5" font-weight="700" fill="#7f1d1d">reranker.py — 交叉编码器（已删除 2026-09-11）</text>
+  <text x="427" y="1355" font-size="10" fill="#b91c1c">Qwen3-Reranker-0.6B</text>
+  <text x="427" y="1372" font-size="10" fill="#dc2626">⚠ 已于 2026-09-11 删除（实测无生产消费者）</text>
+
+  <rect x="742" y="1316" width="306" height="72" rx="7" fill="#fff7ed" stroke="#ea580c"/>
+  <text x="753" y="1337" font-size="10.5" font-weight="700" fill="#7c2d12">prototypes.py — 通用原型分类器</text>
+  <text x="753" y="1355" font-size="10" fill="#9a3412">所有"小脑"原型匹配的共用机制</text>
+  <text x="753" y="1372" font-size="10" fill="#dc2626">emotion_prototypes 情绪二次意见：零触发</text>
+
+  <rect x="90" y="1400" width="958" height="62" rx="7" fill="#f8fafc" stroke="#cbd5e1"/>
+  <text x="104" y="1422" font-size="10.5" fill="#334155">时间语义：state / observed_at / expires_at / decay。decay_memories + expire_memories 挂在离线档期（ticker）。</text>
+  <text x="104" y="1440" font-size="10.5" fill="#334155">审计已判定：检索精排休眠、情绪原型零触发、retrieval_audit 为死表（reranker 其后于 2026-09-11 整块删除）；详见 docs/memory-personality-audit-2026-09-10.md</text>
+  <text x="104" y="1456" font-size="10.5" fill="#dc2626">编译记忆曾有"两个独立成因"导致段文件被清空，均已修复（token 预算 + 测试误删活数据）。</text>
+
+  <!-- ================= ⑤ 前端表现链 ================= -->
+  <rect x="1100" y="830" width="850" height="650" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+  <text x="1120" y="864" font-size="16" font-weight="700" fill="#0f172a">⑤ 前端表现链内部</text>
+  <text x="1120" y="885" font-size="11.5" fill="#64748b" font-family="Consolas,monospace">ARCHITECTURE.md:141-150 ｜ 最终只有一条写入链</text>
+
+  <text x="1120" y="914" font-size="12" font-weight="700" fill="#0f172a">语义来源与权威等级（PresentationIngress.ts）</text>
+  <rect x="1120" y="924" width="192" height="44" rx="7" fill="#fef3c7" stroke="#d97706"/>
+  <text x="1131" y="943" font-size="11" font-weight="700" fill="#78350f">explicit · 100</text>
+  <text x="1131" y="959" font-size="10" fill="#a16207">手动试演、外部指令</text>
+
+  <rect x="1326" y="924" width="192" height="44" rx="7" fill="#fce7f3" stroke="#db2777"/>
+  <text x="1337" y="943" font-size="11" font-weight="700" fill="#831843">lifecycle · 80</text>
+  <text x="1337" y="959" font-size="10" fill="#9d174d">listening / thinking</text>
+
+  <rect x="1532" y="924" width="192" height="44" rx="7" fill="#e0e7ff" stroke="#6366f1"/>
+  <text x="1543" y="943" font-size="11" font-weight="700" fill="#312e81">interaction · 60</text>
+  <text x="1543" y="959" font-size="10" fill="#4338ca">点击、触摸反馈</text>
+
+  <rect x="1738" y="924" width="192" height="44" rx="7" fill="#d1fae5" stroke="#059669"/>
+  <text x="1749" y="943" font-size="11" font-weight="700" fill="#064e3b">llm · 50</text>
+  <text x="1749" y="959" font-size="10" fill="#047857">对话语义表情/肢体</text>
+
+  <rect x="1120" y="982" width="810" height="62" rx="8" fill="#ede9fe" stroke="#8b5cf6"/>
+  <text x="1134" y="1003" font-size="12" font-weight="700" fill="#4c1d95">PresentationIngress — 三个可租赁通道，支持部分接纳</text>
+  <text x="1134" y="1022" font-size="11" fill="#5b21b6" font-family="Consolas,monospace">expression（表情 + 连续 VAD） ｜ motion（语义动作 + motionPlan） ｜ attention（视线）</text>
+  <text x="1134" y="1038" font-size="10.5" fill="#dc2626">currentActivity（idle/listening/thinking/speaking）不可租赁，由 Runtime/ASR/真实音频状态机独占</text>
+
+  <rect x="1120" y="1056" width="810" height="54" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="1134" y="1077" font-size="12" font-weight="700" fill="#0f172a">CharacterBehaviorResolver → CharacterPerformancePolicy</text>
+  <text x="1134" y="1096" font-size="10.5" fill="#475569">语义意图 → 模型无关的逻辑表现计划；Resolver 永不写 Cubism 参数</text>
+
+  <text x="1120" y="1134" font-size="12" font-weight="700" fill="#0f172a">表演层三柱（共用 performance-recipes.ts 一张表）</text>
+  <rect x="1120" y="1144" width="192" height="70" rx="7" fill="#e0e7ff" stroke="#6366f1"/>
+  <text x="1131" y="1165" font-size="11" font-weight="700" fill="#312e81">环境层</text>
+  <text x="1131" y="1183" font-size="9.5" fill="#4338ca" font-family="Consolas,monospace">AmbientPerformanceEngine</text>
+  <text x="1131" y="1200" font-size="10" fill="#4338ca">posture + 分拍脚本</text>
+
+  <rect x="1326" y="1144" width="192" height="70" rx="7" fill="#dbeafe" stroke="#2563eb"/>
+  <text x="1337" y="1165" font-size="11" font-weight="700" fill="#1e3a8a">导演层</text>
+  <text x="1337" y="1183" font-size="9.5" fill="#1e40af" font-family="Consolas,monospace">PerformanceDirector</text>
+  <text x="1337" y="1200" font-size="10" fill="#1d4ed8">beats + emotionHoldMs 900</text>
+
+  <rect x="1532" y="1144" width="192" height="70" rx="7" fill="#cffafe" stroke="#0891b2"/>
+  <text x="1543" y="1165" font-size="11" font-weight="700" fill="#164e63">待机层</text>
+  <text x="1543" y="1183" font-size="9.5" fill="#155e75" font-family="Consolas,monospace">IdleActionScheduler</text>
+  <text x="1543" y="1200" font-size="10" fill="#0e7490">IDLE_TINTS 情绪染色</text>
+
+  <rect x="1738" y="1144" width="192" height="70" rx="7" fill="#f1f5f9" stroke="#64748b"/>
+  <text x="1749" y="1165" font-size="11" font-weight="700" fill="#0f172a">活动状态机</text>
+  <text x="1749" y="1183" font-size="9.5" fill="#334155" font-family="Consolas,monospace">CharacterStateMachine</text>
+  <text x="1749" y="1200" font-size="10" fill="#475569">idle/listening/thinking/speaking</text>
+
+  <rect x="1120" y="1228" width="810" height="86" rx="8" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="1134" y="1249" font-size="11.5" font-weight="700" fill="#0f172a">控制器群（各自产出逻辑参数贡献，互不直接覆盖）</text>
+  <text x="1134" y="1268" font-size="10" fill="#334155" font-family="Consolas,monospace">ExpressionController ｜ AttentionController ｜ MotionArbiter ｜ LipSyncController</text>
+  <text x="1134" y="1285" font-size="10" fill="#334155" font-family="Consolas,monospace">SpeechPerformanceController ｜ AutonomousAttentionController ｜ BodySwayController</text>
+  <text x="1134" y="1302" font-size="10" fill="#334155" font-family="Consolas,monospace">EmbodiedTrackingController ｜ IdleBehaviorController ｜ LeakArcScheduler ｜ ResidueIdleTint</text>
+
+  <rect x="1120" y="1328" width="810" height="72" rx="8" fill="#ecfdf5" stroke="#059669"/>
+  <text x="1134" y="1350" font-size="12.5" font-weight="700" fill="#064e3b" font-family="Consolas,monospace">ParameterMixer → Live2DModelAdapter → Cubism</text>
+  <text x="1134" y="1370" font-size="10.5" fill="#047857">ParameterMixer：同一参数被多个子系统写入时的唯一仲裁点</text>
+  <text x="1134" y="1388" font-size="10.5" fill="#047857">Live2DModelAdapter：唯一允许调用 Cubism SDK 的类</text>
+
+  <rect x="1120" y="1412" width="810" height="50" rx="8" fill="#fef9c3" stroke="#facc15"/>
+  <text x="1134" y="1433" font-size="11" font-weight="700" fill="#713f12">硬规则（orchestration §16 禁止绕行清单）</text>
+  <text x="1134" y="1451" font-size="10" fill="#854d0e">任何新语义来源必须先进 PresentationIngress；禁止直达 applyIntent / Adapter；逐帧信号留在参数贡献层。</text>
+</svg>
+</body>
+</html>
