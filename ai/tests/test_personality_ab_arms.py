@@ -58,7 +58,9 @@ ALLOWED: dict[str, set[str]] = {
     "flat-intensity": {"intensityExamples"},
     "intensity-bands": {"band"},
     "template-intensity": {"template"},
-    "intensity-fix": {"band", "intensityExamples"},
+    "intensity-spread-examples": {"intensityExamples"},
+    "intensity-no-bands": {"band"},
+    "intensity-relative": {"band"},
 }
 
 
@@ -92,25 +94,16 @@ class TestArms(unittest.TestCase):
         _desc, transform = self.module.ARMS[BASE_ARM]
         self.assertEqual(transform(self.base), self.base)
 
-    def test_fix_arm_moves_examples_into_the_new_bands(self) -> None:
-        """The fix candidate is only coherent if its EXAMPLE values land in the new bands.
+    def test_landed_examples_are_pinned_by_the_vocabulary_test(self) -> None:
+        """The intensity spread shipped 2026-09-12 belongs to production now.
 
-        Examples-only on purpose: the schema template keeps its literal (that arm
-        showed no effect), so a whole-text scan would flag it wrongly.
+        Its arm was retired (applied to the landed prompt it is the identity
+        transform, which the scope guard rejects as "changed nothing"); the shipped
+        values are pinned in `test_personality_vocabulary.py` instead. This test
+        records the hand-off so the retirement is a decision, not an omission.
         """
-        out = self.module.ARMS["intensity-fix"][1](self.base)
-        _rules, _sep, examples = out.partition("10. Examples")
-        values = [float(v) for v in re.findall(r'"intensity":([0-9.]+)', examples)]
-        self.assertTrue(values)
-        band = re.search(r"Intensity anchors:[^\n]*", out).group(0)
-        bands = [(float(a), float(b)) for a, b in re.findall(r"([0-9.]+)-([0-9.]+)", band)]
-        self.assertEqual(len(bands), 3, f"could not parse bands from {band!r}")
-        for value in values:
-            self.assertTrue(
-                any(low <= value <= high for low, high in bands),
-                f"example intensity {value} is outside the declared bands {bands}",
-            )
-        self.assertNotIn(0.5, values, "the fix candidate must not keep an example at 0.5")
+        self.assertNotIn("intensity-spread-plausible", self.module.ARMS)
+        self.assertNotIn("intensity-fix", self.module.ARMS)
 
 
 if __name__ == "__main__":

@@ -105,6 +105,63 @@ def _arm_flat_intensity(text: str) -> str:
     return _EXAMPLE_INTENSITY.sub('"intensity":0.5', text)
 
 
+# ── round-2 intensity experiments (2026-09-12) ──────────────────────────────
+# The diagnosis showed the model hugs BAND BOUNDARIES and that the examples are
+# load-bearing, yet the shipped range stays narrow (0.35-0.55) even after moving
+# the magnet. These three arms isolate WHAT caps the range.
+_INTENSITY_BULLET_SHIPPED = (
+    "   - Intensity anchors: 0.2-0.3 faint/background mood; 0.5-0.6 clearly felt but "
+    "controlled; 0.8-0.9 overwhelmed or bursting. Pick the anchor before writing the "
+    "number; do not default to the same value every turn."
+)
+_INTENSITY_BULLET_NO_BANDS = (
+    "   - Intensity: choose a level that matches how strongly the moment lands, then "
+    "write the number; do not default to the same value every turn."
+)
+_INTENSITY_BULLET_RELATIVE = (
+    "   - Intensity: most ordinary moments are mild; reserve the top of the range for "
+    "genuine bursts and the bottom for moments that barely register. Pick the level "
+    "before writing the number; do not default to the same value every turn."
+)
+# Spread examples, all INSIDE the shipped bands: this isolates "do the examples
+# show the full range?" from "where are the band boundaries?".
+_SPREAD_VALUES = ["0.85", "0.2", "0.55", "0.9", "0.25", "0.3"]
+# Same experiment, but with values each example's own text actually justifies
+# (flustered denial / soft follow-up / ordinary neutral / firm protest / relenting
+# / warm comfort) — the 0.85/0.9 version above teaches "a mild protest is bursting",
+# which is worse prompt content even if it measures better.
+_SPREAD_VALUES_PLAUSIBLE = ["0.65", "0.25", "0.45", "0.7", "0.35", "0.6"]
+
+
+def _replace_example_intensities(text: str, values: list[str]) -> str:
+    rules, separator, examples = text.partition("10. Examples")
+    assert separator, "the examples block moved; update this arm"
+    counter = iter(values)
+
+    def _next(match: re.Match) -> str:
+        return f'"intensity":{next(counter, match.group(1))}'
+
+    return rules + separator + _EXAMPLE_INTENSITY.sub(_next, examples)
+
+
+def _arm_intensity_spread_examples(text: str) -> str:
+    """Spread ONLY the example values (bands untouched)."""
+    assert _EXAMPLE_INTENSITY.search(text), "no example intensity literals found"
+    return _replace_example_intensities(text, _SPREAD_VALUES)
+
+
+def _arm_intensity_no_bands(text: str) -> str:
+    """Delete the numeric bands, keep the behavioural instruction."""
+    assert _INTENSITY_BULLET_SHIPPED in text, "intensity bullet changed; update this arm"
+    return text.replace(_INTENSITY_BULLET_SHIPPED, _INTENSITY_BULLET_NO_BANDS, 1)
+
+
+def _arm_intensity_relative(text: str) -> str:
+    """Replace the numeric bands with relative language (an alternative design)."""
+    assert _INTENSITY_BULLET_SHIPPED in text, "intensity bullet changed; update this arm"
+    return text.replace(_INTENSITY_BULLET_SHIPPED, _INTENSITY_BULLET_RELATIVE, 1)
+
+
 def _arm_intensity_bands(text: str) -> str:
     """Move the bands so 0.5 is no longer a boundary (hypothesis 1)."""
     assert _INTENSITY_RULE_SHIPPED in text, "intensity anchor sentence changed; update this arm"
@@ -125,16 +182,16 @@ _INTENSITY_EXAMPLE_MAP = {"0.4": "0.3", "0.5": "0.6", "0.6": "0.65"}
 
 
 def _arm_intensity_fix(text: str) -> str:
-    """Bands shifted AND example values moved into the new bands (fix candidate).
+    """RETIRED 2026-09-12: its example mapping was authored against the PRE-landing
+    values, so it no longer means what its name says.
 
-    The mapping is confined to the EXAMPLES block on purpose: a whole-text regex
-    also rewrote the schema template's literal, which would have made this a
-    three-variable arm (the template arm showed no effect, so touching it only
-    muddies attribution). `tests/test_personality_ab_arms.py` enforces the scope.
+    Superseded on purpose: the two components of that candidate were each measured
+    ALONE (`intensity-bands` = 33% pinned, `intensity-spread-examples` = 20%), and
+    the change that actually shipped is the spread. A stale arm that silently means
+    something else is worse than no arm.
     """
     rules, separator, examples = text.partition("10. Examples")
     assert _INTENSITY_RULE_SHIPPED in rules, "intensity anchor sentence changed; update this arm"
-    assert separator, "the examples block moved; update this arm"
     rules = rules.replace(_INTENSITY_RULE_SHIPPED, _INTENSITY_RULE_SHIFTED, 1)
 
     def _bump(match: re.Match) -> str:
@@ -144,13 +201,27 @@ def _arm_intensity_fix(text: str) -> str:
     return rules + separator + _EXAMPLE_INTENSITY.sub(_bump, examples)
 
 
+def _arm_intensity_spread_plausible(text: str) -> str:
+    """RETIRED 2026-09-12: its values are now the SHIPPED ones.
+
+    Kept as documentation of what was measured, not as an arm: applied to the
+    current prompt it is the identity transform, which the scope guard (rightly)
+    rejects as "changed nothing". The shipped values are pinned instead by
+    `tests/test_personality_vocabulary.py::TestExampleValuesAreTheRealAnchor`.
+    """
+    assert _EXAMPLE_INTENSITY.search(text), "no example intensity literals found"
+    return _replace_example_intensities(text, _SPREAD_VALUES_PLAUSIBLE)
+
+
 ARMS: dict[str, tuple[str, "Callable[[str], str]"]] = {
     "landed": ("shipped prompt (control)", _arm_landed),
     "flat": ("example energy -> 0.5", _arm_flat_energy),
     "flat-intensity": ("example intensity -> 0.5", _arm_flat_intensity),
     "intensity-bands": ("intensity anchor bands shifted off 0.5", _arm_intensity_bands),
     "template-intensity": ("schema template intensity 0.5 -> 0.6", _arm_template_intensity),
-    "intensity-fix": ("bands shifted + example intensity moved into new bands", _arm_intensity_fix),
+    "intensity-spread-examples": ("example intensity spread across the bands only", _arm_intensity_spread_examples),
+    "intensity-no-bands": ("numeric intensity bands deleted", _arm_intensity_no_bands),
+    "intensity-relative": ("numeric bands -> relative language", _arm_intensity_relative),
 }
 
 

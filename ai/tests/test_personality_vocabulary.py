@@ -361,6 +361,29 @@ class TestExampleValuesAreTheRealAnchor(unittest.TestCase):
             "that re-pins her energy (62% at exactly 0.5); see the A/B in the docstring",
         )
 
+    def test_examples_demonstrate_a_range_of_intensity(self) -> None:
+        """Landed 2026-09-12 from a measured arm (`intensity-spread-plausible`).
+
+        Evidence (5-arm offline A/B, 6 inputs each, real LLM): the shipped flat-ish
+        example set `0.6/0.4/0.5/0.6/0.4/0.4` left intensity pinned at exactly 0.5
+        in **63.6%** of model segments (3 distinct values, range 0.40-0.50); this
+        spread — each value justified by its own example's text — measured **16.7%**
+        at 0.5 with **6** distinct values over **0.30-0.60**. Deleting the numeric
+        anchor bands did NOT help (50%) and replacing them with relative language
+        made it worse (54.5%), so the examples are the lever, not the prose.
+        """
+        values = re.findall(r'"intensity":([0-9.]+)', self._examples())
+        self.assertEqual(len(values), 6, f"expected 6 example intensities, got {values}")
+        self.assertGreaterEqual(
+            len(set(values)), 5,
+            f"example intensity values collapsed back to a near-constant: {values} — "
+            "that re-pins her intensity (63.6% at exactly 0.5)",
+        )
+        self.assertLessEqual(
+            values.count("0.5"), 1,
+            f"at most one example may sit on 0.5 (it was the pinning magnet): {values}",
+        )
+
     def test_examples_still_pin_attention(self) -> None:
         """CHARACTERIZATION of an unaddressed pin, not an endorsement.
 
