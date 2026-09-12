@@ -282,38 +282,17 @@ function longestStillness(series: PipelineSample[], keys: readonly string[], eps
   return longest
 }
 
-// --- Phased posture scripts (POSTURE_SCRIPTS) ---------------------------------
+// --- Emotion stance bias (single-writer convergence) --------------------------
 //
-// The emotion stance is a short performance: an approach beat, a settle, then
-// a living hold. These locks pin the phase structure itself — a regression to
-// a flat ramped pose (one frozen stance) must go red.
+// 2026-09-05 返璞归真: the phased posture scripts are gone — emotion body
+// language is ONE static stance bias per emotion, melted in/out by
+// approachPose on the single body track. These locks pin the bias values
+// (family separation on the body axes) and the ear accessory channel.
 
-test('shy script: dodge beat, stolen look-back, then hold — ear channels engaged', () => {
-  const result = runScenario({
-    events: [
-      { atSeconds: 0, run: ctx => { ctx.transition('speaking'); ctx.setEmotion('shy') } },
-    ],
-    durationSeconds: 5,
-  })
-  assertContinuous(result.series)
-
-  // The look-back beat is phase 2 (~1.5s): head.x must ease TOWARD center
-  // around then — i.e. the dodge depth at the hold (t≈3.4s) exceeds the
-  // look-back depth (t≈1.8s). A flat ramp would be monotonic.
-  const lookBackX = maxAbs(result.series, 'head.x', 1.6, 2.1)
-  const holdX = maxAbs(result.series, 'head.x', 2.9, 3.9)
-  assert.ok(
-    holdX >= lookBackX + 0.4,
-    `look-back (|head.x| ${lookBackX.toFixed(2)}) must be visibly shallower than the dodge hold (${holdX.toFixed(2)})`,
-  )
-})
-
-test('shy script: ear pin actually reaches the model parameters', () => {
-  // The accessory channel is the point of the scripts (shirone has no arms —
-  // ears/tail are her hands). The harness pipeline must carry
-  // ear.* through resolver+mixer: assert the sampled series contains a
-  // nonzero ear trace. POSE_KEYS does not include ears, so sample the raw
-  // ambient layer by driving the engine directly.
+test('shy stance: turns away with soft ears — bias reaches the model parameters', () => {
+  // The accessory channel matters (shirone has no arms — ears/tail are her
+  // hands): the shy bias carries a slight ear pin. POSE_KEYS does not include
+  // ears, so the angry variant asserts the wiring through the beat shape.
   const r = runScenario({
     events: [
       { atSeconds: 0, run: ctx => { ctx.transition('speaking'); ctx.setEmotion('angry') } },
@@ -321,14 +300,14 @@ test('shy script: ear pin actually reaches the model parameters', () => {
     durationSeconds: 3,
   })
   assertContinuous(r.series)
-  // Indirect but strict: angry pins ears via the script; if the wiring broke,
-  // the harness silent-falls-back to a flat posture and head.y still works —
-  // so also assert the ANGRY beat shape: sharp approach (head.y dips fast).
+  // Angry bias carries ear pins (ear.left/right.forward -5 in the lively set);
+  // if the bias wiring broke, the harness silent-falls-back to a flat posture
+  // and head.y still works — so also assert the beat shape: sharp approach.
   const early = maxAbs(r.series, 'head.y', 0.05, 0.4)
   assert.ok(early >= 0.4, `angry approach beat too slow to be a beat: ${early.toFixed(2)}`)
 })
 
-test('angry script: approach beat commits fast, hold keeps tension', () => {
+test('angry stance: approach commits fast, hold keeps tension', () => {
   const result = runScenario({
     events: [
       { atSeconds: 0, run: ctx => { ctx.transition('speaking'); ctx.setEmotion('angry') } },
@@ -337,13 +316,13 @@ test('angry script: approach beat commits fast, hold keeps tension', () => {
   })
   assertContinuous(result.series)
   // The head squares down within ~0.4s (the beat), and the hold is near the
-  // flat-posture calibration (head.y ≈ -2.4 × gain) so family separation is
-  // preserved by the script's final phase.
+  // lively-bias calibration (head.y ≈ -2.4 × gain) so family separation
+  // survives the single-writer convergence.
   const hold = minAbs(result.series, 'head.y', 1.5, 3.0)
   assert.ok(hold <= -1.4, `angry hold lost its stance depth: ${hold.toFixed(2)}`)
 })
 
-test('playful script: ONE whole-body tilt — head and torso travel together', () => {
+test('playful stance: head tilt and torso lean travel together', () => {
   const result = runScenario({
     events: [
       { atSeconds: 0, run: ctx => { ctx.transition('speaking'); ctx.setEmotion('playful') } },

@@ -109,7 +109,10 @@ const HARDCODED_PRESETS: Record<string, ExpressionPreset> = {
       { id: P.BROW_R_X, value: 0.3 },
       { id: P.EYE_L_OPEN, value: 0.9, blend: 'overwrite' },
       { id: P.EYE_R_OPEN, value: 0.9, blend: 'overwrite' },
-      { id: P.MOUTH_OPEN_Y, value: 0.3 },
+      // 2026-09-05 board-face upgrade: 生气眉 (Param212) + near-closed mouth —
+      // bare brow tilt alone read as "mild annoyance", not anger.
+      { id: 'Param212', value: 0.5 },
+      { id: P.MOUTH_OPEN_Y, value: 0.12 },
     ],
   },
 

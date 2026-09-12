@@ -140,6 +140,24 @@ def main() -> int:
     uq_p99 = unrelated_qd[int(uq_n * 0.99)]
     dd_p99 = pct(0.99)
 
+    # Separation verdict FIRST: a threshold formula happily returns a number
+    # even when the two bands overlap, and a negative/marginal gate then gets
+    # copied into the code as if it meant something (2026-09-10: the suggested
+    # VECTOR_EVIDENCE came out at -0.011 while the shipped default sat 0.002
+    # above the worst unrelated pair ever measured).
+    rel_min = min(rel_qd)
+    uq_max = unrelated_qd[-1]
+    print("\n== separation verdict ==")
+    if rel_min < uq_max:
+        print(f"  NOT SEPARABLE: closest related pair {rel_min:.3f} < furthest "
+              f"unrelated pair {uq_max:.3f}.")
+        print("  No cosine threshold can separate these bands on this data — any")
+        print("  gate below is a tail cut, not a decision boundary. Do NOT read it")
+        print("  as evidence of relevance; keep the vector weight low and lean on")
+        print("  paraphrase/tag channels for precision.")
+    else:
+        print(f"  separable: related min {rel_min:.3f} > unrelated max {uq_max:.3f}")
+
     floor = round(min(uq_p99 + 0.02, (unrelated_qd[-1] + min(rel_qd)) / 2), 3)
     span = round(max(0.1, 1.0 - floor), 3)
     gate_raw = round((uq_p99 + min(rel_qd)) / 2, 3)
@@ -148,7 +166,11 @@ def main() -> int:
     print(f"COSINE_FLOOR        = {floor}   (q-doc unrelated p99={uq_p99:.3f}, "
           f"max={unrelated_qd[-1]:.3f}; related qd min excl occupation={min(rel_qd):.3f})")
     print(f"COSINE_SPAN         = {span}")
-    print(f"VECTOR_EVIDENCE(renorm) ≈ {round((gate_raw - floor) / span, 3)}   (raw cos gate ≈ {gate_raw})")
+    gate_renorm = round((gate_raw - floor) / span, 3)
+    print(f"VECTOR_EVIDENCE(renorm) ≈ {gate_renorm}   (raw cos gate ≈ {gate_raw})")
+    if gate_renorm <= 0:
+        print("  ^ DEGENERATE: the bands overlap, so this gate is meaningless —")
+        print("    leave the shipped constant alone and fix the corpus/anchor set.")
     print(f"OPEN_LOOP_MATCH (raw cos) ≈ {dd_gate}   (doc unrelated p99={dd_p99:.3f}, dd related min={rel_dd_min:.3f})")
     print(f"MERGER_CLUSTER (raw cos)  ≈ {round(dd_gate + 0.05, 3)}")
     print(f"INSIGHT_DEDUP (raw cos)   ≈ {round(rel_dd_min - 0.02, 3)}")

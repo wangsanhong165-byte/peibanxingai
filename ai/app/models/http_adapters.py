@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 from typing import Any, Generator, Iterator
 
@@ -12,6 +13,8 @@ from app.runtime.visual_attachments import (
     SUPPORTED_MIME_TYPES,
     get_visual_limits,
 )
+
+logger = logging.getLogger(__name__)
 
 # ASR/TTS are loopback services. Lifecycle-launched processes may inherit a
 # desktop HTTP proxy, so routing 127.0.0.1 traffic through it turns healthy
@@ -265,6 +268,7 @@ class OpenAILLMAdapter:
         response_format: dict | None | object = _JSON_SENTINEL,
         max_tokens: int | None = None,
         reasoning_effort: str | None = None,
+        timeout: float | None = None,
     ) -> dict[str, Any]:
         """Run a complete turn: chat completion with optional tool-calling loop.
 
@@ -280,6 +284,8 @@ class OpenAILLMAdapter:
             max_tokens: Max tokens in the response. None = model default.
             reasoning_effort: Optional reasoning budget hint ("low"/"medium"/
                 "high") for reasoning models. Empty/None = provider default.
+            timeout: Per-request timeout in seconds. None = the client's own
+                default (the constructor only sets one when it was given one).
         """
         rounds = 0
         max_rounds = max_tool_rounds or self._max_tool_rounds
@@ -302,6 +308,8 @@ class OpenAILLMAdapter:
                 kwargs["max_tokens"] = max_tokens
             if reasoning_effort:
                 kwargs["reasoning_effort"] = reasoning_effort
+            if timeout is not None:
+                kwargs["timeout"] = timeout
             # response_format: sentinel = auto (JSON for tool-free),
             # None = no enforcement, dict = use as-is
             if response_format is _JSON_SENTINEL:
@@ -479,7 +487,128 @@ class OpenAILLMAdapter:
         return result
 
 
+    # ---- streaming with generate()'s request shape -----------------------
+    def stream_chat(
+        self,
+        messages: list[dict[str, Any]],
+        temperature: float | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        response_format: dict | None | object = _JSON_SENTINEL,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
+    ) -> Generator[str, None, dict[str, Any]]:
+        """Stream one completion using exactly generate()'s request shape.
+
+        ``generate_stream`` predates the structured-output protocol: it sends
+        neither tools nor the JSON response format and captures neither the
+        cached-token usage nor the reasoning chain.  Streaming the real turn
+        needs all of that, so this method mirrors ``generate`` field for field
+        and additionally returns the same result dict shape, letting the caller
+        reuse the canonical normalization path.
+
+        Yields content deltas; the result dict arrives via StopIteration.value.
+        """
+        temp = temperature if temperature is not None else self._temperature
+        msgs = list(messages)
+        visual_metadata = inspect_visual_messages(msgs)
+        validate_visual_request(self.vision_enabled, visual_metadata)
+
+        kwargs: dict[str, Any] = {
+            "model": self._model,
+            "messages": msgs,
+            "temperature": temp,
+            "stream": True,
+        }
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
+        if reasoning_effort:
+            kwargs["reasoning_effort"] = reasoning_effort
+        if response_format is _JSON_SENTINEL:
+            if not tools and not _has_vision_content(msgs):
+                kwargs["response_format"] = {"type": "json_object"}
+        elif response_format is not None:
+            kwargs["response_format"] = response_format
+        if tools:
+            kwargs["tools"] = tools
+
+        stream = self._client.chat.completions.create(**kwargs)
+
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        tool_fragments: dict[int, dict[str, str]] = {}
+        usage: dict[str, Any] = {}
+        finish_reason = ""
+
+        for chunk in stream:
+            choices = chunk.choices or []
+            delta = choices[0].delta if choices else None
+            if delta is not None:
+                text = getattr(delta, "content", None)
+                if text:
+                    content_parts.append(text)
+                    yield text
+                reasoning_delta = getattr(delta, "reasoning_content", None) or getattr(
+                    delta, "reasoning", None
+                )
+                if reasoning_delta:
+                    reasoning_parts.append(str(reasoning_delta))
+                # Streamed tool calls arrive as fragments keyed by index; the
+                # caller abandons streaming when any are present and re-runs the
+                # canonical generate() path, which owns the tool loop.
+                for call in getattr(delta, "tool_calls", None) or []:
+                    slot = tool_fragments.setdefault(
+                        int(getattr(call, "index", 0) or 0),
+                        {"name": "", "arguments": ""},
+                    )
+                    function = getattr(call, "function", None)
+                    if function is not None:
+                        name = getattr(function, "name", None)
+                        if name:
+                            slot["name"] = str(name)
+                        arguments = getattr(function, "arguments", None)
+                        if arguments:
+                            slot["arguments"] += str(arguments)
+            if choices and getattr(choices[0], "finish_reason", None):
+                finish_reason = str(choices[0].finish_reason)
+            if getattr(chunk, "usage", None):
+                details = getattr(chunk.usage, "prompt_tokens_details", None)
+                usage = {
+                    "prompt_tokens": chunk.usage.prompt_tokens,
+                    "completion_tokens": chunk.usage.completion_tokens,
+                    "total_tokens": chunk.usage.total_tokens,
+                    "cached_tokens": (
+                        getattr(details, "cached_tokens", 0)
+                        if details is not None else 0
+                    ),
+                }
+
+        tool_calls = [
+            {"name": slot["name"], "args": _safe_json_loads(slot["arguments"])}
+            for _, slot in sorted(tool_fragments.items())
+            if slot["name"]
+        ]
+        return {
+            "content": "".join(content_parts),
+            "reasoning": "".join(reasoning_parts),
+            "finish_reason": finish_reason,
+            "tool_calls": tool_calls,
+            "tool_rounds": 1,
+            "model": self._model,
+            "usage": usage,
+            "_visual": dict(visual_metadata),
+        }
+
     # ---- plain text generation (for memory prompts, no JSON enforcement) --
+    # One automatic budget relaxation for a reasoning-truncated empty reply.
+    # Measured against the live provider 2026-09-10 (deepseek-flash behind
+    # tokenrhythm): the chain-of-thought alone costs 1000-1700 completion
+    # tokens, so a 1024 cap returned finish_reason="length" with EMPTY content
+    # 4/4 times for the compiled-memory digest prompt; 2048 returned content
+    # with finish_reason="stop". The floor is the measured working budget, the
+    # ceiling keeps a pathological prompt from doubling without bound.
+    _TEXT_RETRY_BUDGET_FLOOR = 2048
+    _TEXT_RETRY_BUDGET_CEILING = 4096
+
     def generate_text(
         self,
         system: str,
@@ -493,20 +622,37 @@ class OpenAILLMAdapter:
         Unlike generate(), this does NOT enforce JSON response_format.
         Used by memory compilation and extraction pipelines.
 
-        Returns the plain text content, or empty string on failure.
+        Returns the plain text content, or "" when the call failed or the
+        model produced no visible text.
+
+        A reasoning model can spend the whole output budget on its
+        chain-of-thought and return finish_reason="length" with empty content.
+        That is not a real failure of the request, and silently returning ""
+        used to make every memory caller (compilation, extraction, merge)
+        believe there was nothing to do — the compiled-memory sections stayed
+        empty for days without a single log line. So: one retry at a relaxed
+        budget when the reply is empty *because it was truncated*, and a
+        WARNING whenever the call still comes back empty.
         """
         messages = [
             {"role": "system", "content": system},
             {"role": "user", "content": user},
         ]
-        try:
-            result = self.generate(
-                messages,
-                temperature=temperature,
-                response_format=None,  # plain text, no JSON force
-                tools=None,
-                max_tokens=max_tokens,
-            )
+        budget = max(1, int(max_tokens))
+        for attempt in (1, 2):
+            try:
+                result = self.generate(
+                    messages,
+                    temperature=temperature,
+                    response_format=None,  # plain text, no JSON force
+                    tools=None,
+                    max_tokens=budget,
+                    timeout=timeout,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "generate_text: call failed (%s: %s)", type(exc).__name__, exc)
+                return ""
             content = str(result.get("content", "")).strip()
             # Strip potential markdown code fences
             if content.startswith("```"):
@@ -515,9 +661,25 @@ class OpenAILLMAdapter:
                     l for l in lines
                     if not l.strip().startswith("```") and not l.strip().startswith("```json")
                 ).strip()
-            return content
-        except Exception:
+            if content:
+                return content
+            finish_reason = str(result.get("finish_reason") or "")
+            usage = result.get("usage") or {}
+            if finish_reason == "length" and attempt == 1:
+                budget = min(
+                    self._TEXT_RETRY_BUDGET_CEILING,
+                    max(budget * 2, self._TEXT_RETRY_BUDGET_FLOOR),
+                )
+                logger.info(
+                    "generate_text: reply truncated on reasoning "
+                    "(finish=length, usage=%s) — retrying with max_tokens=%d",
+                    usage, budget)
+                continue
+            logger.warning(
+                "generate_text: empty reply (finish=%r usage=%s)",
+                finish_reason, usage)
             return ""
+        return ""
 
 
 def _safe_json_loads(raw: str) -> dict[str, Any]:

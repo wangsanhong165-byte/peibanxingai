@@ -1161,10 +1161,17 @@ app.whenReady().then(async () => {
   let statusPollCounter = 0
   statusTimer = setInterval(() => {
     statusPollCounter++
+    // Bootstrap boost: while the launch is still BLOCKED, force a status
+    // refresh every ~2s so TEXT_READY flips the UI as soon as it is
+    // reachable — the plain 15s cadence measured a ~12s gap between
+    // TEXT_READY and the companion load (2026-09-06 23:37 launch).
+    // Bounded: ends at the first non-BLOCKED snapshot or after 120 polls.
+    const bootstrapBoost = statusPollCounter <= 120 && !pm.isReady() &&
+      statusPollCounter % 4 === 0
     // Refresh the orchestrator snapshot every 30 polls (15s @ 500ms each,
     // matches MIN_REFRESH_INTERVAL so the rate-limit never kicks in).
-    if (statusPollCounter % 30 === 0) {
-      pm.refresh()
+    if (statusPollCounter % 30 === 0 || bootstrapBoost) {
+      pm.refresh(bootstrapBoost)
     }
     const status = pm.getStatus()
     if (mainWindow?.isDestroyed?.()) return

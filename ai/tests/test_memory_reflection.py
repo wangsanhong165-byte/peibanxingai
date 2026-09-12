@@ -115,6 +115,11 @@ def test_reflect_skips_near_duplicate_insights(tmp_path, monkeypatch):
 
 def test_style_cap_retires_weakest(tmp_path, monkeypatch):
     store = MemoryStore(base_dir=tmp_path)
+    # The reflector bails out when its material is under 60 chars. This used to
+    # be satisfied by reading the LIVE data/memory/compiled/monika summary —
+    # i.e. the test passed by consuming production data (exposed by the
+    # 2026-09-10 test-isolation fix). Seed the material explicitly instead.
+    _seed_material(store, tmp_path)
     for n in range(3):
         store.upsert_memory(
             memory_type="relationship_style", subject="character",

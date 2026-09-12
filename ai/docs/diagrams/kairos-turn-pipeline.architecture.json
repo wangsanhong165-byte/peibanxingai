@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Kairos 一轮对话的运行时管线",
+    "output": "kairos-turn-pipeline.architecture.html",
+    "quality_profile": "showcase",
+    "locale": "zh-CN",
+    "views": [
+      { "id": "turn-path", "label": "一轮对话主链路", "focus": ["user", "asr", "character", "memret", "decision", "emotion", "tts", "live2d"], "note": "八个 Step 顺序执行，任何一个失败都会中断整轮。" },
+      { "id": "memory", "label": "记忆读写", "focus": ["memret", "memstore"], "note": "检索与写入共用同一个 store 与 embedder。" },
+      { "id": "delivery", "label": "送达前端", "focus": ["live2d", "bridge"], "note": "Live2D 指令经 Bridge 通道送达 Electron 渲染进程。" }
+    ]
+  },
+  "components": [
+    { "id": "user", "type": "external", "label": "用户", "sublabel": "麦克风输入", "pos": [40, 70], "size": [110, 60] },
+    { "id": "asr", "type": "backend", "label": "ASR", "sublabel": "语音识别", "pos": [195, 70], "size": [110, 60] },
+    { "id": "character", "type": "backend", "label": "角色", "sublabel": "人设与状态", "pos": [350, 70], "size": [110, 60] },
+    { "id": "memret", "type": "backend", "label": "记忆检索", "sublabel": "召回相关记忆", "pos": [505, 70], "size": [110, 60] },
+    { "id": "decision", "type": "backend", "label": "决策", "sublabel": "回复与工具", "pos": [660, 70], "size": [110, 60], "tag": "外部 LLM" },
+    { "id": "emotion", "type": "backend", "label": "情绪", "sublabel": "情绪状态", "pos": [815, 70], "size": [110, 60] },
+    { "id": "tts", "type": "cloud", "label": "TTS", "sublabel": "GSVI v2Pro", "pos": [970, 70], "size": [120, 64], "tag": "外部服务" },
+    { "id": "memstore", "type": "database", "label": "记忆库", "sublabel": "store + embedder", "pos": [505, 330], "size": [120, 60] },
+    { "id": "live2d", "type": "backend", "label": "Live2D", "sublabel": "表演指令", "pos": [970, 330], "size": [120, 60] },
+    { "id": "bridge", "type": "backend", "label": "Bridge", "sublabel": "送达 Electron", "pos": [1160, 330], "size": [120, 60] }
+  ],
+  "connections": [
+    { "id": "voice-in", "from": "user", "to": "asr", "label": "语音", "variant": "emphasis" },
+    { "id": "transcript", "from": "asr", "to": "character", "label": "转写" },
+    { "id": "persona", "from": "character", "to": "memret", "label": "角色" },
+    { "id": "recall", "from": "memret", "to": "decision", "label": "记忆" },
+    { "id": "reply", "from": "decision", "to": "emotion", "label": "回复" },
+    { "id": "mood", "from": "emotion", "to": "tts", "label": "情绪" },
+    { "id": "audio", "from": "tts", "to": "live2d", "label": "音频", "fromSide": "bottom", "toSide": "top", "labelDy": 24 },
+    { "id": "mem-rw", "from": "memret", "to": "memstore", "label": "召回 / 写入", "fromSide": "bottom", "toSide": "top" },
+    { "id": "cues", "from": "live2d", "to": "bridge", "label": "表演指令" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "管线", "items": ["依次经过 ASR、角色、记忆检索、决策、情绪、TTS、Live2D", "每步都是 CharacterTurn 上的一个 Step，抛错即中断整轮"] },
+    { "dot": "amber", "title": "边界", "items": ["决策步调用外部 LLM，TTS 调用本机 GSVI v2Pro", "记忆库是本地 SQLite，不随导出的 HTML 外传"] }
+  ]
+}

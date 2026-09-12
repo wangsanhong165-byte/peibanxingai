@@ -743,10 +743,10 @@ class RuntimeManager:
         any future consumer). Read-only; degrades to {"available": False}
         when the vector channel is off.
 
-        Pure cosine by design — the cross-encoder lives behind
-        app.memory.reranker.rerank_ranking for consumers that need precision
-        reranking of a fused head (store/arbitrator/reflection do); wire it
-        here only when a consumer demonstrably needs it.
+        Pure cosine by design, and that is now the measured choice rather than an
+        assumption: the cross-encoder that used to sit behind these consumers
+        cost 10 points of rank-1 accuracy on the retrieval path and was removed
+        from the project on 2026-09-11, so every consumer here is cosine.
         """
         from app.memory.embedder import get_embedder
 
@@ -911,6 +911,7 @@ class RuntimeManager:
     async def get_capability_view(self) -> dict:
         from app.runtime.user_views import build_capability_view
         from app.runtime.turn_recorder import get_turn_recorder
+        from app.runtime.tool_settings import tool_settings
 
         recent_use: dict[str, str] = {}
         turn_recorder = get_turn_recorder()
@@ -923,6 +924,7 @@ class RuntimeManager:
         return build_capability_view(
             await self.get_tools(),
             recent_use=recent_use,
+            auto_approve=tool_settings.auto_approve(),
         )
 
     def get_turns(self, limit: int = 100) -> list[dict]:
@@ -1056,6 +1058,17 @@ class RuntimeManager:
             return {"error": "tool name is required"}
         tool_settings.set_enabled(name.strip(), enabled)
         return {"name": name.strip(), "enabled": bool(enabled)}
+
+    def get_tool_settings(self) -> dict:
+        """Return the unattended-execution switch for confirm-risk tools."""
+        from app.runtime.tool_settings import tool_settings
+        return {"auto_approve": tool_settings.auto_approve()}
+
+    def set_tool_settings(self, auto_approve: bool | None = None) -> dict:
+        from app.runtime.tool_settings import tool_settings
+        if auto_approve is not None:
+            tool_settings.set_auto_approve(bool(auto_approve))
+        return {"auto_approve": tool_settings.auto_approve()}
 
     # ── Character switching ─────────────────────────────────────────
 

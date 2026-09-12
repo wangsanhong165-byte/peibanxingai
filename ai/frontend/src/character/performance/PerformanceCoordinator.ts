@@ -80,6 +80,7 @@ export class PerformanceCoordinator {
     this.autonomous.reset()
   }
 
+  private _sleepAmount = 0
   update(dt: number, input: PerformanceCoordinationInput): PerformanceCoordinationFrame {
     const trackingEngagement = clamp(input.trackingEngagement, 0, 1)
     const supportedTracking = filterAttentionChannels(
@@ -94,7 +95,10 @@ export class PerformanceCoordinator {
         && trackingEngagement <= 0.02
         && (input.canControlHead || input.canControlGaze)
         && !input.blockedChannels.has('head')
-        && !input.blockedChannels.has('gaze'),
+        && !input.blockedChannels.has('gaze')
+        // 2026-09-05 睡眠偏头调查（方案 B）：睡着了就不再产生自主环视
+        // episode——进行中的以 0.55s 释放滑出，不突跳。睡意取上一帧值。
+        && this._sleepAmount < 0.5,
       activity: input.activity,
       interactionEngaged: trackingEngagement > 0.02,
       // Speaking glances are peeks at ~1/3 idle strength (Neuro reference:
@@ -142,6 +146,7 @@ export class PerformanceCoordinator {
       userDrivenFocus,
       gain: input.gain,
     })
+    this._sleepAmount = ambient.idle?.sleepAmount ?? 0
     return {
       ...ambient,
       attention: {

@@ -254,6 +254,29 @@ export class CharacterController {
     apply: (expression, intensity, blendMs) => this.exprCtrl.apply(expression, intensity, blendMs),
     schedule: (fn, delayMs) => setTimeout(fn, delayMs),
     cancel: handle => clearTimeout(handle),
+    // 2026-09-05 narrative body beats: leak gestures compile through the real
+    // arbiter path (peek glance / deny shake), never a raw parameter write.
+    gesture: (primitive, intensity) => {
+      const preset = compileMotionPlanForModel(
+        {
+          durationMs: 1300,
+          steps: [{ atMs: 0, durationMs: 1100, primitive, intensity }],
+        },
+        `leak_${primitive}_${Date.now()}`,
+        this._modelName,
+        '泄露叙事',
+      )
+      if (!preset) return
+      this.motionArbiter.registerPreset(preset)
+      this.motionArbiter.request({
+        name: preset.name,
+        owner: `leak:${preset.name}`,
+        source: 'ai',
+        priority: 45,
+        intensity: 0.8,
+        durationMs: preset.duration,
+      })
+    },
   }
   private _performanceResetTimer: ReturnType<typeof setTimeout> | null = null
   private _audioEndTimer: ReturnType<typeof setTimeout> | null = null
@@ -817,6 +840,7 @@ export class CharacterController {
         leak: policy.leakExpression ?? '',
         surfaceIntensity: policy.expressionIntensity,
         durationMs: activeIntent.durationMs ?? 0,
+        gestures: true,
       }, this._leakArcHooks)
     }
     const plannedMotion = intent.motionPlan
@@ -1261,8 +1285,9 @@ export class CharacterController {
     // frame — setTiming only assigns scalars.
     const sleepAmount = ambientFrame.idle?.sleepAmount ?? 0
     if (sleepAmount > 0.01) {
+      // 真机反馈：半闭眼酝酿期眨眼要慢（困了是懒懒地眨），不是清醒节奏
       this.idleCtrl.setTiming(
-        this._style.blinkRate,
+        this._style.blinkRate * (1 - 0.5 * sleepAmount),
         this._style.breathRate * (1 - 0.35 * sleepAmount),
         this._style.breathVariance,
       )

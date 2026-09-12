@@ -166,8 +166,13 @@ class ToolCoordinator:
         }
         policy = ToolPolicy()
         risk = policy.risk_for(schema_by_name.get(tc_name))
-        approved = risk == "read_only"
-        if risk != "read_only" and callable(ctx.confirmation_callback):
+        # Read-only tools never ask. The user can additionally allow
+        # confirm-risk tools (web search / page fetch) to run unattended from
+        # the capability panel; without that setting the consent step stays.
+        from app.runtime.tool_settings import tool_settings
+
+        approved = risk == "read_only" or tool_settings.auto_approve()
+        if not approved and callable(ctx.confirmation_callback):
             approved = await ctx.confirmation_callback(tc_name, tc_args, risk)
         if approved:
             execution = await self.tool_supervisor.execute(self.tools, tc_name, tc_args, risk)

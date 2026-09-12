@@ -297,22 +297,46 @@ def _float32_to_wav(samples: list[float], sample_rate: int = 16000) -> bytes:
 
 
 # ── Logger ──────────────────────────────────────────────────────────────
+# One stream for the whole app, and every line says WHICH logger produced it —
+# without %(name)s an unattributed line cannot be traced back to a subsystem.
+_LOG_FORMAT = "[Bridge] %(asctime)s.%(msecs)03d %(levelname)-5s %(name)s: %(message)s"
 logger = logging.getLogger("bridge")
 logger.setLevel(logging.DEBUG)
 _ch = logging.StreamHandler()
 _ch.setLevel(logging.DEBUG)
-_ch.setFormatter(logging.Formatter("[Bridge] %(asctime)s.%(msecs)03d %(levelname)-5s %(message)s", datefmt="%H:%M:%S"))
+_ch.setFormatter(logging.Formatter(_LOG_FORMAT, datefmt="%H:%M:%S"))
 logger.handlers.clear()
 logger.addHandler(_ch)
+logger.propagate = False  # root gets the same handler below; avoid double emission
 
-# memory.* loggers (embedder/reranker/prototypes) propagate to root, whose
-# default WARNING level swallows their INFO breadcrumbs — prototype votes and
-# prewarm were invisible in production logs. Route them into the same bridge
-# stream explicitly; propagate=False prevents double emission of ERRORs.
+# memory.* loggers (embedder/prototypes/store/…) — same stream, propagate=False
+# prevents double emission of ERRORs.
 _memory_logger = logging.getLogger("memory")
 _memory_logger.setLevel(logging.INFO)
 _memory_logger.addHandler(_ch)
 _memory_logger.propagate = False
+
+# Everything else used to fall through to root, whose default level (WARNING)
+# swallowed INFO — so the ENTIRE runtime chain was invisible in production logs:
+# decision_step, tts_step, stream_reply, turn_stream, character_runtime,
+# tool_coordinator, sqlite-memory, transport.*, avatar.*, lifecycle.*, telemetry.
+# That is why mechanisms looked like they never ran; measured 2026-09-11 the
+# emotion tier-3 fallback was unreachable AND indistinguishable from "not wired"
+# (docs/memory-personality-audit-2026-09-10.md §17.1).
+#
+# Routing at the ROOT (rather than enumerating project logger names) means a new
+# module cannot silently go dark again. The cost is third-party chatter, so the
+# noisy trees are quieted explicitly — log volume was measured after this change,
+# see §18 of that document.
+logging.getLogger().setLevel(logging.INFO)
+logging.getLogger().addHandler(_ch)
+for _noisy in (
+    "httpx", "httpcore", "urllib3", "asyncio", "filelock", "huggingface_hub",
+    "onnxruntime", "transformers", "torch", "PIL", "matplotlib", "modelscope",
+    "multipart", "python_multipart", "websockets", "apscheduler", "jieba",
+    "numba", "sentence_transformers", "datasets", "urllib3.connectionpool",
+):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 # ── Paths ───────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -475,15 +499,12 @@ async def _startup():
     _visual_attachment_cleanup_task = asyncio.create_task(
         _visual_attachment_cleanup_loop())
 
-    # Reranker prewarm (fail-safe): load the cross-encoder ~20s after boot on
-    # a side thread so the first prototype vote / retrieval rerank never pays
-    # the 9-15s model load inside a turn. RERANKER_PREWARM=0 disables.
-    try:
-        from app.memory.reranker import prewarm
+    # (The cross-encoder prewarm that used to run here — a side thread that
+    # waited for the ASR /health "GPU free" signal before loading the 1.1GB
+    # model — was removed with the reranker on 2026-09-11. Nothing in the
+    # memory layer touches the GPU now: the embedder is CPU ONNX and the
+    # prototype classifiers are pure cosine.)
 
-        prewarm(background=True, delay_seconds=20.0)
-    except Exception:
-        logger.exception("Reranker prewarm scheduling failed")
 
 
 @app.get("/health")

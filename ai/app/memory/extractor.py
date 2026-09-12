@@ -16,12 +16,16 @@ from app.memory.store import memory_store
 from app.memory.prompts import (
     system_rolling_summary,
     system_fact_extraction,
+    system_retrieval_keys,
 )
 
 logger = logging.getLogger("memory.extractor")
 
 _TURNS_PER_SUMMARY = 10
 _RECENT_PROMPT_MESSAGES = 10
+
+# Retrieval-key backfill batch size per offline cycle (one LLM call each).
+_KEYS_BATCH = 6
 
 # 小脑①：窗口内绝大多数回合彼此近重复（测试刷屏特征）时跳过事实提取。
 # 摘要仍会生成——重要情感由摘要兜底（已确认取舍）。失败开放（嵌入不可用
@@ -124,6 +128,110 @@ def is_low_information_turns(turns: list[dict]) -> bool:
                 near_dup += 1
                 break
     return near_dup / len(vecs) >= LOW_INFO_RATIO
+
+
+def backfill_retrieval_keys(
+    store: Any, llm_adapter: Any, character_id: str = "", limit: int = _KEYS_BATCH
+) -> dict:
+    """Restore retrieval keys on rows the extractor stored without them.
+
+    Why this matters for recall: `paraphrases` (and `tags`) are the only
+    channel that lets a query reach a row it shares no surface text with.
+    "我的职业是什么来着" and "用户是软件开发人员" have zero bigrams in common, so
+    without a key bridge the row is simply not retrievable — measured
+    2026-09-10: 71 of 83 active rows had no paraphrases, i.e. most of the
+    corpus was unreachable by paraphrase.
+
+    Notes:
+    - Idempotent: the candidate query only selects rows with no paraphrases,
+      and the write gives them some, so a second run skips them.
+    - Offline cadence only (ticker), never the voice loop.
+    - Fail-open: no adapter / empty reply / unparsable reply → no-op.
+    - `set_retrieval_keys` re-embeds the row, because the embedded document is
+      content + tags + paraphrases.
+    """
+    stats = {"candidates": 0, "updated": 0}
+    if not llm_adapter or store is None:
+        return stats
+    rows = store.rows_missing_retrieval_keys(
+        character_id=character_id, limit=max(1, int(limit))
+    )
+    stats["candidates"] = len(rows)
+    if not rows:
+        return stats
+
+    listing = "\n".join(
+        f"{row['id']}. [{row['memory_type']}] {row['content']}" for row in rows
+    )
+    raw = _call_llm(system_retrieval_keys(), listing, llm_adapter, timeout=45)
+    if not raw:
+        return stats
+    items = _parse_json_array(raw)
+    if not items:
+        logger.warning(
+            "Retrieval-key backfill reply was not a JSON array (%d chars) — "
+            "keeping the rows as they are", len(raw))
+        return stats
+
+    known_ids = {int(row["id"]) for row in rows}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            memory_id = int(item.get("id"))
+        except (TypeError, ValueError):
+            continue
+        if memory_id not in known_ids:
+            continue
+        tags = _clean_key_list(item.get("tags"), cap=8)
+        paraphrases = _clean_key_list(item.get("paraphrases"), cap=6)
+        if not tags and not paraphrases:
+            continue
+        try:
+            if store.set_retrieval_keys(memory_id, tags, paraphrases):
+                stats["updated"] += 1
+        except Exception:
+            logger.exception("Retrieval-key write failed for memory #%s", memory_id)
+    if stats["updated"]:
+        logger.info(
+            "Retrieval keys backfilled for %d/%d rows (character=%s)",
+            stats["updated"], stats["candidates"], character_id or "all")
+    return stats
+
+
+def _clean_key_list(value: Any, *, cap: int) -> list[str]:
+    """Retrieval keys from an LLM, scaffolding dropped (see retrieval.py).
+
+    A bare question frame ("我最喜欢", "我是做什么的") is contained in every
+    question of that shape, so storing it turns that memory into an answer for
+    unrelated questions — which is exactly how the abstain-fruit case broke.
+    """
+    from app.memory.retrieval import clean_retrieval_keys
+
+    return clean_retrieval_keys(value, cap=cap)
+
+
+def _parse_json_array(raw: str) -> list:
+    """Tolerant JSON-array parse: fenced blocks and surrounding prose included."""
+    text = str(raw or "").strip()
+    if text.startswith("```"):
+        text = "\n".join(
+            line for line in text.split("\n")
+            if not line.strip().startswith("```")
+        )
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        import re
+
+        match = re.search(r"\[.*\]", text, re.DOTALL)
+        if not match:
+            return []
+        try:
+            parsed = json.loads(match.group(0))
+        except (json.JSONDecodeError, TypeError):
+            return []
+    return parsed if isinstance(parsed, list) else []
 
 
 def _summary_semantically_unchanged(previous_content: str, summary: str) -> bool:
@@ -255,11 +363,16 @@ def _call_llm(system: str, user: str, llm_adapter: Any, timeout: int = 15) -> st
         return ""
     from app.utils.temporal import time_anchor
 
+    # 2048, not 1024: the fact-extraction reply is a JSON array that the model
+    # only starts writing after 1000-1700 completion tokens of reasoning. At
+    # 1024 the reply was truncated mid-array (measured 2026-09-10: 1/2 calls
+    # came back finish_reason="length" with unparsable JSON → that window's
+    # facts were dropped without a word in the log).
     return llm_adapter.generate_text(
         system=time_anchor() + "\n\n" + system,
         user=user,
         temperature=0.3,
-        max_tokens=1024,
+        max_tokens=2048,
         timeout=timeout,
     )
 
@@ -333,7 +446,10 @@ def extract_facts(
 
     result = _call_llm(system_fact_extraction(), summary, llm_adapter, timeout=20)
     if not result:
-        return []
+        # return_rows callers unpack two values; a bare [] here aborted the whole
+        # background extraction cycle ("not enough values to unpack") whenever
+        # the extraction model returned nothing.
+        return ([], []) if return_rows else []
 
     result = result.strip()
     if result.startswith("```"):
@@ -349,11 +465,22 @@ def extract_facts(
             try:
                 facts = json.loads(match.group(0))
             except (json.JSONDecodeError, TypeError):
+                logger.warning(
+                    "Fact extraction reply was not parsable JSON (%d chars, "
+                    "head=%r) — dropping this window's facts. A truncated "
+                    "reasoning budget looks exactly like this.",
+                    len(result), result[:80])
                 return ([], []) if return_rows else []
         else:
+            logger.warning(
+                "Fact extraction reply carried no JSON array (%d chars, "
+                "head=%r) — dropping this window's facts.",
+                len(result), result[:80])
             return ([], []) if return_rows else []
 
     if not isinstance(facts, list):
+        logger.warning("Fact extraction reply was JSON %s, not a list — ignoring",
+                       type(facts).__name__)
         return ([], []) if return_rows else []
 
     structured_candidates = []
@@ -482,6 +609,19 @@ def run_extraction_pipeline(
 
         stats["arbitration"] = arbitrate_new_facts(
             llm_adapter, store, character_id, stored_rows
+        )
+        # The arbitrator's only own log line is the SUCCESS case ("Arbitration
+        # retired memory #…"), so a silent run was indistinguishable from "no
+        # candidate pairs", "nothing proposed" and "everything rejected" —
+        # measured 2026-09-11: zero "arbitrat*" lines in the entire log history,
+        # i.e. the module is unobservable in production. One INFO line per
+        # extraction cycle restores that distinction (same fix as the compiler's
+        # dropped-section visibility).
+        arbitration = stats["arbitration"]
+        logger.info(
+            "Arbitration for %s: pairs=%s proposed=%s confirmed=%s rejected=%s",
+            character_id, arbitration.get("pairs"), arbitration.get("proposed"),
+            arbitration.get("confirmed"), arbitration.get("rejected"),
         )
     except Exception:
         stats["arbitration"] = {"error": "arbitration failed"}

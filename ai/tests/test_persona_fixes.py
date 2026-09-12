@@ -104,6 +104,99 @@ def test_learn_from_turn_still_learns_real_topic(tmp_path):
     assert any("咖啡" in r["content"] for r in rows)
 
 
+# ── P0: regex learning must not fire inside interrogative clauses ─────────
+# 2026-09-08 tiramisu regression: the user asked "什么时候说我喜欢提拉米苏"
+# and the regex wrote "用户喜欢提拉米苏" during the very turn they denied it.
+
+
+def test_learn_from_turn_skips_quoted_denial(tmp_path):
+    store = MemoryStore(base_dir=tmp_path)
+    char = Character({"id": "alice", "name": {"zh": "Alice"}})
+
+    learned = learn_from_turn(char, "我是说我，什么时候说我喜欢提拉米苏", store)
+
+    assert learned == []
+    assert store.list_memories(character_id="alice") == []
+
+
+def test_learn_from_turn_still_learns_reported_preference(tmp_path):
+    store = MemoryStore(base_dir=tmp_path)
+    char = Character({"id": "alice", "name": {"zh": "Alice"}})
+
+    learned = learn_from_turn(char, "跟你说我喜欢喝咖啡", store)
+
+    assert any("咖啡" in item["content"] for item in learned)
+
+
+def test_learn_from_turn_skips_dislike_in_question(tmp_path):
+    store = MemoryStore(base_dir=tmp_path)
+    char = Character({"id": "alice", "name": {"zh": "Alice"}})
+
+    learned = learn_from_turn(char, "我什么时候说过我不喜欢猫", store)
+
+    assert learned == []
+    assert store.list_memories(character_id="alice") == []
+
+
+# ── P0: extracted candidates — question shapes and one-shot events ────────
+
+
+def test_normalize_candidate_drops_question_preference():
+    from app.memory.lifecycle import normalize_candidate
+
+    item = normalize_candidate({
+        "fact": "用户喜欢吃什么", "type": "preference",
+        "confidence": 0.85, "importance": 0.8,
+    })
+    assert item is None
+
+
+def test_normalize_candidate_drops_question_fact_before_retype():
+    # type=fact with 喜欢 wording would be retyped to preference; the
+    # question gate must fire first.
+    from app.memory.lifecycle import normalize_candidate
+
+    item = normalize_candidate({
+        "fact": "用户喜欢吃什么", "type": "fact",
+        "confidence": 0.85, "importance": 0.8,
+    })
+    assert item is None
+
+
+def test_normalize_candidate_keeps_question_shaped_real_fact():
+    # 是否 inside a genuine uncertain-state fact is not a question memory.
+    from app.memory.lifecycle import normalize_candidate
+
+    item = normalize_candidate({
+        "fact": "用户家中有一个音箱，状态不确定是否正常", "type": "fact",
+        "confidence": 0.75, "importance": 0.6,
+    })
+    assert item is not None
+    assert item["memory_type"] == "fact"
+
+
+def test_normalize_candidate_downgrades_single_event_preference():
+    from app.memory.lifecycle import normalize_candidate
+
+    item = normalize_candidate({
+        "fact": "用户今天向Monika道歉并得到了接受",
+        "type": "preference", "confidence": 0.7,
+    })
+    assert item is not None
+    assert item["memory_type"] == "episode"
+
+
+def test_normalize_candidate_keeps_stable_preference():
+    from app.memory.lifecycle import normalize_candidate
+
+    item = normalize_candidate({
+        "fact": "用户喜欢的甜点是提拉米苏", "type": "preference",
+        "confidence": 0.85, "importance": 0.8,
+    })
+    assert item is not None
+    assert item["memory_type"] == "preference"
+
+
 # ── P1 persona fixes ───────────────────────────────────────────────────────
 
 

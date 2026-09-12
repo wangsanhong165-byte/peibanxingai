@@ -69,3 +69,6 @@ data/pids/
 # Agent scratch files (DSH session artifacts)
 .agent-runs/scratch/
 data/cache/
+
+# pytest basetemp trees created by other workstreams (tmp/, not .tmp/) — 2026-09-12
+tmp/

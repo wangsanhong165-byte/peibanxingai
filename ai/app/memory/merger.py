@@ -25,6 +25,8 @@ import logging
 import re
 from typing import Any
 
+from app.memory.lifecycle import MAX_LLM_IMPORTANCE
+
 logger = logging.getLogger("memory.merger")
 
 _MIN_GROUP_SIZE = 2
@@ -36,11 +38,14 @@ _SEMANTIC_GROUP_COSINE = 0.75  # raw cosine: near-duplicate fragments (Qwen3-0.6
 def _call_llm(system: str, user: str, llm_adapter: Any, timeout: int = 20) -> str:
     if not llm_adapter:
         return ""
+    # 2048, not 512: the merge verdict is a small JSON object, but the model
+    # spends most of its budget reasoning before writing it (measured
+    # 2026-09-10: 512 → 1/2 replies truncated empty, 1024 → 1/2, 2048 → 2/2 ok).
     return llm_adapter.generate_text(
         system=system,
         user=user,
         temperature=0.3,
-        max_tokens=512,
+        max_tokens=2048,
         timeout=timeout,
     )
 
@@ -208,7 +213,10 @@ def merge_memories(
             predicate=str(target["predicate"]),
             content=new_content,
             character_id=character_id,
-            importance=float(parsed.get("importance", 0.7) or 0.7),
+            # Capped below PINNED_IMPORTANCE: the merge verdict may not claim
+            # the pinned-level retrieval exemption (see lifecycle.py).
+            importance=min(MAX_LLM_IMPORTANCE,
+                           float(parsed.get("importance", 0.7) or 0.7)),
             confidence=0.8,
             stable_key=str(target["stable_key"]),
         )

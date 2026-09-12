@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import logging
 import os
+import threading
 from dataclasses import replace
 from uuid import uuid4
 from pathlib import Path
@@ -13,6 +15,8 @@ from .platform import PlatformProcessAdapter
 from .registry import ProcessIdentity, ProcessRegistry
 from .protocol import AvailabilityLevel, EventStream
 from .diagnostics import prune_launch_logs, rotate_log
+
+logger = logging.getLogger("lifecycle.orchestrator")
 
 
 class LifecycleError(RuntimeError):
@@ -45,6 +49,8 @@ class LifecycleOrchestrator:
         self._failed_services: set[str] = set()
         self._effective_services: dict[str, Service] = {}
         self._port_rejections: tuple[PortRejection, ...] = ()
+        self._ready_events: dict[str, threading.Event] = {}
+        self._ready_services: set[str] = set()
 
     def start(
         self,
@@ -66,27 +72,80 @@ class LifecycleOrchestrator:
         rollback_from = len(self.started)
         self._failed_services.clear()
         services = self._resolve_services(profile)
-        # Services with failure_policy="isolate" that time out are NOT rolled back.
-        # Only abort-policy failures raise and trigger a full rollback.
-        for service in services:
-            try:
-                self._start_service(service)
-            except LifecycleError:
-                self._failed_services.add(service.name)
-                self._emit("service_state", service_id=service.name, state="failed")
-                self._stop_names([service.name])
-                if service.failure_policy != "isolate":
-                    self._stop_names(self.started[rollback_from:])
-                    raise
-                # Log and continue for isolated services
-                import logging
-                logger = logging.getLogger("lifecycle.orchestrator")
+        # Services start concurrently, each one gated on its own depends_on
+        # chain (model imports are CPU/IO bound and mutually independent, so
+        # e.g. ASR loads while GSVI is still loading instead of after the
+        # whole voice chain).  Services with failure_policy="isolate" that
+        # time out are NOT rolled back; only abort-policy failures raise and
+        # trigger a rollback of the services this start() call launched.
+        self._ready_events = {service.name: threading.Event() for service in services}
+        self._ready_services = set()
+        failures = self._start_services_concurrently(services)
+        aborts: list[tuple[Service, Exception]] = []
+        for service, error in failures:
+            self._failed_services.add(service.name)
+            self._emit("service_state", service_id=service.name, state="failed")
+            self._stop_names([service.name])
+            if isinstance(error, LifecycleError) and service.failure_policy == "isolate":
                 logger.warning(
                     "%s: failure_policy=isolate — proceeding without it",
                     service.name,
                 )
+            else:
+                aborts.append((service, error))
+        if aborts:
+            self._stop_names(self.started[rollback_from:])
+            raise aborts[0][1]
         self._emit("availability", availability=self.status()["availability"])
         return self.status()
+
+    def _start_services_concurrently(
+        self, services: list[Service]
+    ) -> list[tuple[Service, Exception]]:
+        """Spawn every service in its own thread, gated on its dependencies.
+
+        Returns (service, error) pairs in manifest order. Dependencies are
+        awaited through per-service events set on both readiness and failure,
+        so a failed dependency wakes its dependents into the same
+        "dependency is not ready" error the serial loop produced.
+        """
+        errors: dict[str, Exception] = {}
+
+        def _run(service: Service) -> None:
+            try:
+                self._wait_for_dependencies(service)
+                self._start_service(service)
+            except Exception as exc:
+                errors[service.name] = exc
+            finally:
+                self._ready_events[service.name].set()
+
+        threads = [
+            threading.Thread(target=_run, args=(service,), name=f"lifecycle-{service.name}")
+            for service in services
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        return [
+            (service, errors[service.name]) for service in services
+            if service.name in errors
+        ]
+
+    def _wait_for_dependencies(self, service: Service) -> None:
+        for dependency in service.depends_on:
+            event = self._ready_events.get(dependency)
+            if event is None:
+                # Dependency outside this launch's profile can never start here.
+                raise LifecycleError(
+                    f"{service.name}: dependency {dependency} is not ready"
+                )
+            event.wait()
+            if dependency not in self._ready_services:
+                raise LifecycleError(
+                    f"{service.name}: dependency {dependency} is not ready"
+                )
 
     def _resolve_services(self, profile: str) -> list[Service]:
         selected = self.manifest.for_profile(profile)
@@ -162,6 +221,7 @@ class LifecycleOrchestrator:
                 self.registry.put(service.name, actual, self.owner)
                 if service.name not in self.started:
                     self.started.append(service.name)
+                self._ready_services.add(service.name)
                 self._emit("service_state", service_id=service.name, state="ready")
                 return
             raise LifecycleError(
@@ -216,6 +276,7 @@ class LifecycleOrchestrator:
                 if isinstance(exc, LifecycleError):
                     raise
                 raise LifecycleError(f"{service.name}: warmup failed: {exc}") from exc
+        self._ready_services.add(service.name)
         self._emit("service_state", service_id=service.name, state="ready")
 
     def _endpoint_environment(self) -> dict[str, str]:

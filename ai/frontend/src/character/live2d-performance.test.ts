@@ -13,7 +13,6 @@ import { FrameTimingMonitor } from './FrameTimingMonitor.ts'
 import { AmbientPerformanceEngine } from './performance/AmbientPerformanceEngine.ts'
 import { BodySwayController } from './performance/BodySwayController.ts'
 import { getExpression } from './live2d/expression.ts'
-import { semanticPostureFromVAD } from './performance/SemanticPosture.ts'
 import { mergeAccessoryParameterState, resolveAccessoryParameterState } from './AccessoryState.ts'
 
 test('lip-sync noise gate stays closed and calibrated output never exceeds model maximum', () => {
@@ -175,17 +174,6 @@ test('semantic face presets never seize head or torso locomotion channels', () =
       `${name} must leave posture to the coordinated performance layer`,
     )
   }
-})
-
-test('semantic posture coordinates emotion across head and torso', () => {
-  const happy = semanticPostureFromVAD({ valence: 0.72, arousal: 0.35, dominance: 0.28 })
-  const sad = semanticPostureFromVAD({ valence: -0.72, arousal: -0.28, dominance: -0.56 })
-  const angry = semanticPostureFromVAD({ valence: -0.72, arousal: 0.78, dominance: 0.68 })
-
-  assert.ok(happy['head.y'] > 1 && happy['body.y'] > 0.5)
-  assert.ok(sad['head.y'] < -2 && sad['body.y'] < -1.5)
-  assert.ok(angry['body.y'] > 0, 'dominant anger should lean into the statement')
-  assert.equal('eye.x' in happy, false, 'semantic posture must not fight attention ownership')
 })
 
 test('expression release keeps submitting until the real baseline is restored', () => {

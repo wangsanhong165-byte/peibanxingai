@@ -14,6 +14,24 @@ EMOTIONS = {
 BEHAVIORS = {"greet", "listen", "think", "speak", "agree", "disagree", "laugh", "idle", "comfort", "wave", "nod", "tilt", "shrug"}
 ATTENTIONS = {"user", "screen", "away", "neutral"}
 
+# The ONLY contextTags the LLM is told it may use, and the only ones the
+# frontend policy (CharacterPerformancePolicy) can react to. This is the single
+# source of truth: prompt_compiler._output_protocol renders its whitelist from
+# here, and response_interpreter flags anything else (see
+# `context_tags_unrecognized`). Measured 2026-09-11 on 500 real turns: 97
+# distinct tags arrived, only these 7 were usable, 89 were inert — the model
+# ignores the "omit the field" instruction unless the prompt is regenerated
+# from this list.
+CONTEXT_TAGS: tuple[str, ...] = (
+    "whisper", "excited", "reassuring", "close-up", "interaction", "formal", "somber",
+)
+
+# Tags the BACKEND synthesises itself when the provider drops the JSON envelope
+# (or returns an unusable reply). They reach the trace and the performance layer
+# like any other tag, but they are not part of the LLM vocabulary, so they must
+# never be reported as "the model invented a tag".
+SYSTEM_CONTEXT_TAGS: tuple[str, ...] = ("semantic_recovery", "empty_reply_fallback")
+
 # 2026-09-05 protocol slimming: naturalVAD is no longer an LLM output field.
 # The commander states WHAT she feels (emotion); the affect dimensions are
 # derived locally from this static table so downstream consumers (VAD posture,
@@ -68,7 +86,18 @@ class CharacterIntent:
         allowed_emotions: Iterable[str] | None = None,
     ) -> "CharacterIntent":
         segment = segment if isinstance(segment, dict) else {}
-        emotion = str(segment.get("emotion", "neutral")).lower()
+        # 2026-09-05 structural root-cure: 口是心非 rides the emotion field
+        # itself with a compound form "surface>leak" (e.g. "pout>happy") —
+        # emotion is the one field the model NEVER misses, unlike optional
+        # side fields. Plain values stay backward compatible.
+        emotion_raw = str(segment.get("emotion", "neutral")).lower()
+        if ">" in emotion_raw:
+            surface_part, _, leak_part = emotion_raw.partition(">")
+            emotion = surface_part.strip()
+            leak_hint = leak_part.strip()
+        else:
+            emotion = emotion_raw
+            leak_hint = str(segment.get("leak", "") or "").lower()
         behavior = str(segment.get("behavior", "")).lower()
         attention = str(segment.get("attention", "user")).lower()
         raw_intensity = cls._bounded_float(segment.get("intensity", intensity), intensity)
@@ -82,7 +111,7 @@ class CharacterIntent:
         accepted_emotions = cls._accepted_emotions(allowed_emotions)
         resolved_emotion = emotion if emotion in accepted_emotions else "neutral"
         natural_vad = dict(EMOTION_VAD.get(resolved_emotion, EMOTION_VAD["neutral"]))
-        raw_leak = str(segment.get("leak", "") or "").lower()
+        raw_leak = leak_hint
         leak = raw_leak if raw_leak in accepted_emotions and raw_leak != resolved_emotion else None
         return cls(
             emotion=resolved_emotion,

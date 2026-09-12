@@ -113,6 +113,21 @@ class LLMInterface(ABC):
         """
         ...
 
+    async def stream_chat(
+        self,
+        messages: list[dict[str, Any]],
+        **kwargs,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Stream one completion, ending with the canonical response.
+
+        Yields ``{"delta": text}`` events followed by exactly one
+        ``{"done": True, "response": LLMResponse}``. It is not abstract: a
+        provider that cannot stream simply yields the single final event, and
+        callers treat that as "nothing arrived early" instead of branching.
+        """
+        response = await self.generate(messages, **kwargs)
+        yield {"done": True, "response": response}
+
 
 class MockLLM(LLMInterface):
     """Fixed LLMResponse for testing."""

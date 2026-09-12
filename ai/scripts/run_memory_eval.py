@@ -20,20 +20,28 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BASE_DIR))
 
-from app.memory.retrieval import score_memory  # noqa: E402
+from app.memory.lifecycle import PINNED_IMPORTANCE  # noqa: E402
+from app.memory.retrieval import document_frequencies, score_memory  # noqa: E402
 from app.memory.store import memory_store  # noqa: E402
 
 _EVIDENCE = {"direct_match", "semantic_overlap", "tag_match", "vector_match"}
 
 
-def _vector_channel(query: str, rows: list[dict]) -> None:
-    """Attach the vector channel read-only (embed query, decode row blobs)."""
+def _vector_channel(query: str, rows: list[dict], query_vector=None) -> None:
+    """Attach the vector channel read-only (embed query, decode row blobs).
+
+    Pass `query_vector` to reuse one encode across the whole candidate list: the
+    store embeds the query once per search, and re-encoding it per row made this
+    harness O(candidates) model calls instead of O(1) — which is what made a
+    real candidate swap (bge-large) take tens of minutes to grade.
+    """
     from app.memory.embedder import get_embedder
 
     embedder = get_embedder()
     if embedder is None:
         return
-    query_vector = embedder.embed_query(query)
+    if query_vector is None:
+        query_vector = embedder.embed_query(query)
     if query_vector is None:
         return
     from app.memory.store import _decode_vector, _renormalized_cosine
@@ -47,10 +55,19 @@ def _vector_channel(query: str, rows: list[dict]) -> None:
 
 def _ranked(query: str, character_id: str, top_k: int) -> list[dict]:
     now = time.time()
-    ranked = []
-    for item in memory_store.list_memories(
+    candidates = memory_store.list_memories(
         character_id=character_id, active_only=True, limit=250
-    ):
+    )
+    # Same document frequencies the store computes for a real retrieval. The
+    # lexical evidence gate is IDF-weighted, so scoring here WITHOUT `df` was
+    # measuring a different (more permissive) rule than production runs.
+    df = document_frequencies(candidates)
+    query_vector = None
+    _probe_embedder = __import__("app.memory.embedder", fromlist=["get_embedder"]).get_embedder()
+    if _probe_embedder is not None:
+        query_vector = _probe_embedder.embed_query(query)
+    ranked = []
+    for item in candidates:
         from datetime import datetime
 
         for field, key in (("created_at", "created_ts"), ("updated_at", "updated_ts")):
@@ -60,17 +77,14 @@ def _ranked(query: str, character_id: str, top_k: int) -> list[dict]:
                 ).timestamp()
             except (ValueError, TypeError):
                 item[key] = 0.0
-        _vector_channel(query, [item])
-        score, reasons = score_memory(query, item, now=now)
-        # Mirror the store: 0.24 score bar exempts pinned-level rows.
-        if (
-            score < 0.24
-            and float(item.get("importance", 0.5) or 0.5) < 0.9
-        ):
+        _vector_channel(query, [item], query_vector=query_vector)
+        score, reasons = score_memory(query, item, now=now, df=df)
+        # Mirror the store exactly: the 0.24 score bar and the evidence gate,
+        # both waived only for genuinely pinned rows.
+        pinned = float(item.get("importance", 0.5) or 0.5) >= PINNED_IMPORTANCE
+        if score < 0.24 and not pinned:
             continue
-        if not (_EVIDENCE & set(reasons)) and float(
-            item.get("importance", 0.5) or 0.5
-        ) < 0.9:
+        if not (_EVIDENCE & set(reasons)) and not pinned:
             continue
         item["score"] = score
         ranked.append(item)

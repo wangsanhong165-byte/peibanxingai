@@ -20,3 +20,10 @@ class ASRStep(Step):
                     "No speech was recognized from the recorded audio",
                     retryable=True,
                 )
+                return
+            stream = getattr(ctx, "stream", None)
+            if stream is not None:
+                # Publish the transcript immediately: with live delivery the
+                # reply text and audio arrive long before the turn ends, and the
+                # frontend builds the user's bubble from this event.
+                await stream.push_asr_result(ctx)

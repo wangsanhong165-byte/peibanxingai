@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.runtime.character_intent import BEHAVIORS, EMOTIONS
+from app.runtime.character_intent import BEHAVIORS, CONTEXT_TAGS, EMOTIONS
 from app.runtime.character_turn import CharacterTurn
 from app.runtime.context_assembler import ContextAssembler
 from app.runtime.context_budget import ContextBudget
@@ -24,6 +24,12 @@ class CompiledPrompt:
     messages: list[dict[str, Any]]
     sources: list[str]
     budget_report: Any = None
+
+
+# Rendered into the output protocol from the single source of truth in
+# character_intent.CONTEXT_TAGS, so the whitelist the model is told about can
+# never drift from the tags the interpreter and frontend policy accept.
+_CONTEXT_TAG_LIST = ", ".join(CONTEXT_TAGS)
 
 
 def _reply_language(card: object) -> str:
@@ -129,7 +135,6 @@ class PromptCompiler:
             f"LANGUAGE LOCK: Your native language is {language}. Even if the user writes in another language, you MUST reply in {language} ONLY. "
             f"{native_override.get(prompt_lang, f'You must output {language} only.')} This rule is NON-NEGOTIABLE — do not mirror the user's language.",
         )
-        append_system("temporal", time_anchor())
 
         if character is not None:
             persona = getattr(character, "persona", None)
@@ -152,6 +157,18 @@ class PromptCompiler:
         )
         behaviors = ", ".join(sorted(BEHAVIORS - {"idle"}))
         append_system("output_protocol", self._output_protocol(language, allowed_emotions, behaviors))
+        # Clock anchors are the only volatile system blocks (minute resolution),
+        # and providers cache an unchanged prefix: with the first anchor at
+        # message #2 every tick invalidated the ~1.9k tokens behind it
+        # (measured against the live provider: cached 2303 -> 0 across one
+        # minute, versus 2176 when the static blocks come first). Both anchors
+        # are therefore emitted here, together, still ahead of memory; the
+        # 2026-09-07 salience fix is preserved by keeping the later one closest
+        # to the generation point. One clock value is reused so a minute
+        # boundary crossed during assembly cannot emit two different times.
+        anchor = time_anchor()
+        append_system("temporal", anchor)
+        append_system("temporal_focus", anchor)
 
         # User-pinned fixed memory: injected ahead of compiled/rolling memory
         # so manually pinned content always reaches the LLM when not disabled
@@ -255,22 +272,36 @@ class PromptCompiler:
             "1. LANGUAGE: every JSON field value MUST be written in " + language + ".\n"
             "2. Keep the spoken response short: 1-2 sentences or one brief paragraph.\n"
             "3. Format — return ONLY valid JSON, English keys, exactly this shape:\n"
-            "{\"segments\":[{\"text\":\"...\",\"emotion\":\"neutral\",\"leak\":\"\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.5,\"intensity\":0.5,\"contextTags\":[]}],\"tool_calls\":[],\"final_reply\":\"...\"}\n"
+            "{\"segments\":[{\"text\":\"...\",\"emotion\":\"pout>happy\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.5,\"intensity\":0.5,\"contextTags\":[]}],\"tool_calls\":[],\"final_reply\":\"...\"}\n"
             "4. SEGMENTS: split the reply when the emotion actually shifts mid-reply — each segment is one emotional beat, spoken in order. Use 1 segment for a single steady mood; use 2-3 ONLY when the feeling genuinely turns (e.g. reluctant then softening, upset then reassured). Never split a flat reply into copies of the same mood; never merge a real mood turn into one segment.\n"
             "5. Never output Param*, Cubism IDs, keyframes, animation files, expression files, motion names, motion plans, naturalVAD, or implementation details — visible performance is derived locally from emotion, behavior, and energy; choreography is not your job.\n"
-            f"6. Every final segment MUST set an \"emotion\" from: {emotions}. Judge what the moment MEANS to the character, then pick:\n"
-            "   - Default is neutral. Ordinary statements, answers, narrations, and mild small talk stay neutral — never copy the previous expression or choose by a habitual catchphrase. Emotion follows the moment: if the content genuinely feels happy, say happy; feel free to be expressive — this is a lively character, not a flat one.\n"
+            f"6. Every final segment MUST set an \"emotion\" from: {emotions}. FIRST decide: is this 口是心非 (words contradict her true feeling — tsundere denial, forced indifference, hiding delight)? If YES, \"emotion\" MUST be the compound \"surface>truth\" — e.g. a flustered denial after praise is \"pout>happy\", NOT plain neutral. If sincere, \"emotion\" is the emotion alone. Then judge what the moment MEANS to the character:\n"
+            "   - Default is neutral for ordinary statements, answers, narrations, and mild small talk — but NEVER default to neutral when there is a surface/true split or a genuine mood, and never copy the previous expression or choose by a habitual catchphrase. Emotion follows the moment: if the content genuinely feels happy, say happy; feel free to be expressive — this is a lively character, not a flat one.\n"
             "   - happy is for ordinary joy from a clear positive event or a joke landing; joyful for unmistakable high joy, celebration, or delighted excitement (do NOT downgrade real celebration to happy — joyful is the special-eye celebration face); playful only when actively teasing or joking right now (it has its own distinctive eye look — use it when you truly tease, not as a synonym for happy); shy only for explicit embarrassment or romantic bashfulness (including bashfulness after being praised).\n"
-            "   - Content that is a real explanation, tutorial, or technical walkthrough adds \"formal\" to contextTags and lowers energy to 0.3-0.4; heavy, somber, or reflective moments add \"somber\" with energy 0.2-0.3 and do NOT raise intensity — quiet weight, not dramatics. contextTags are machine-readable: only lowercase English tags from {whisper, excited, reassuring, close-up, interaction, formal, somber} are recognized — anything else (including Chinese words) is ignored, so omit the field entirely when none apply.\n"
+            f"   - Content that is a real explanation, tutorial, or technical walkthrough adds \"formal\" to contextTags and lowers energy to 0.3-0.4; heavy, somber, or reflective moments add \"somber\" with energy 0.2-0.3 and do NOT raise intensity — quiet weight, not dramatics. contextTags are machine-readable: only lowercase English tags from {{{_CONTEXT_TAG_LIST}}} are recognized — anything else (including Chinese words) is ignored, so omit the field entirely when none apply.\n"
             "   - A negated emotion word is NOT that emotion: if the reply comforts, appeases, or reassures (\"别生气/不要难过/don't be mad\"), the character's own emotion is calm or caring, not angry or sad. Label the character's actual state, never quoted or mentioned words.\n"
-            "   - \"leak\" (optional, from the same emotion list) is for 口是心非 lines: when her words project one feeling while she secretly feels another, set \"emotion\" to the SURFACE (what her words and face project at first) and \"leak\" to the truth the body betrays (e.g. pout + leak happy for \"哼，才不想你呢\"). Omit \"leak\" entirely when the feeling is sincere.\n"
+            "   - \"leak\" is how 口是心非 is performed: when her words contradict what she really feels, write \"emotion\" as a compound \"surface>truth\" (e.g. \"pout>happy\" for 傲娇 denial) — REQUIRED in that case. When the feeling is sincere, write the emotion alone.\n"
             "   - Mixed feelings are expressed by splitting segments (rule 4), not by averaging: reluctant-but-complying = segment 1 pout/displeasure + segment 2 the real warm feeling.\n"
             "   - Intensity anchors: 0.2-0.3 faint/background mood; 0.5-0.6 clearly felt but controlled; 0.8-0.9 overwhelmed or bursting. Pick the anchor before writing the number; do not default to the same value every turn.\n"
             f"7. Every spoken segment must choose behavior from: {behaviors}. Use greet, agree, disagree, think, and speak by communicative meaning; never idle for spoken text.\n"
             "8. Leave tool_calls empty when not needed.\n"
             "9. SPOKEN TEXT ONLY: final_reply and segment text contain only words the character actually says aloud and must never narrate or claim blinking, leaning, smiling, making a face, or other visible performance. Visible performance belongs only in emotion, behavior, and energy. If those fields cannot represent an action, do not claim that it happened. Always produce a non-empty natural spoken reply. Never return empty, blank, or whitespace-only content.\n"
+            # Evidence (2026-09-12, frozen-input A/B: 10 real user messages × 2 arms,
+            # same provider/persona/temperature, .tmp/ab-example-energy.py): with every
+            # example at "energy":0.5 the reply landed on EXACTLY 0.5 in 62% of segments
+            # (only 3 distinct values, 0.40-0.60); varying the examples' energy to match
+            # each example's own mood dropped that to 29% with 6 distinct values
+            # (0.35-0.70) and left the mean alone (0.49 -> 0.51). The control fields that
+            # were NOT touched stayed flat (intensity 62%->65%, attention 16/16->17/17
+            # "user"), so the effect is attributable to these numbers.
+            # The model anchors on example LITERALS far harder than on prose rules —
+            # `attention` appears 7 times in this protocol, all inside examples, and was
+            # "user" on 500/500 production turns. KEEP THESE VALUES DISTINCT, and if you
+            # change one, change it here in the examples rather than adding another rule.
+            # A test locks the "not all identical" property (tests/test_personality_vocabulary.py).
             "10. Examples (format and emotion-splitting only — never copy their content):\n"
-            "    Single steady mood: {\"segments\":[{\"text\":\"今天 weather 不错，适合出门。\",\"emotion\":\"neutral\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.5,\"intensity\":0.5}],\"tool_calls\":[],\"final_reply\":\"今天 weather 不错，适合出门。\"}\n"
-            "    Genuine mood turn across segments: {\"segments\":[{\"text\":\"哼，谁要谢谢你了。\",\"emotion\":\"pout\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.5,\"intensity\":0.6},{\"text\":\"……不过，这次就勉强原谅你啦。\",\"emotion\":\"happy\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.5,\"intensity\":0.4}],\"tool_calls\":[],\"final_reply\":\"哼，谁要谢谢你了。不过，这次就勉强原谅你啦。\"}\n"
-            "    Negated emotion (comfort, not anger): {\"segments\":[{\"text\":\"好啦好啦，别生气了嘛，我陪你聊。\",\"emotion\":\"calm\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.5,\"intensity\":0.4}],\"tool_calls\":[],\"final_reply\":\"好啦好啦，别生气了嘛，我陪你聊。\"}\n"
+            "    口是心非 leak 示范（surface>truth 复合情绪，矛盾时必用）: {\"segments\":[{\"text\":\"说、说一遍就够了啦，还故意再说一次……\",\"emotion\":\"pout>happy\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.7,\"intensity\":0.6},{\"text\":\"……哼，不过你要是这么想听，再多夸几句也不是不可以哦。\",\"emotion\":\"happy\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.35,\"intensity\":0.4}],\"tool_calls\":[],\"final_reply\":\"说、说一遍就够了啦，还故意再说一次……哼，不过你要是这么想听，再多夸几句也不是不可以哦。\"}\n"
+            "    Single steady mood: {\"segments\":[{\"text\":\"今天 weather 不错，适合出门。\",\"emotion\":\"neutral\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.4,\"intensity\":0.5}],\"tool_calls\":[],\"final_reply\":\"今天 weather 不错，适合出门。\"}\n"
+            "    Genuine mood turn across segments: {\"segments\":[{\"text\":\"哼，谁要谢谢你了。\",\"emotion\":\"pout\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.65,\"intensity\":0.6},{\"text\":\"……不过，这次就勉强原谅你啦。\",\"emotion\":\"happy\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.5,\"intensity\":0.4}],\"tool_calls\":[],\"final_reply\":\"哼，谁要谢谢你了。不过，这次就勉强原谅你啦。\"}\n"
+            "    Negated emotion (comfort, not anger): {\"segments\":[{\"text\":\"好啦好啦，别生气了嘛，我陪你聊。\",\"emotion\":\"calm\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.35,\"intensity\":0.4}],\"tool_calls\":[],\"final_reply\":\"好啦好啦，别生气了嘛，我陪你聊。\"}\n"
         )

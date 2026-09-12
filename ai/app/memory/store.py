@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -25,6 +26,12 @@ from array import array
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
+
+# Routed into the bridge log stream (bridge/server.py configures the "memory"
+# logger at INFO), which is what makes write-time merges auditable in production.
+logger = logging.getLogger("memory.store")
+
+from app.memory.lifecycle import PINNED_IMPORTANCE
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]+")
 _FTS_LIMIT = 20
@@ -70,6 +77,54 @@ def _clean_tags(tags: Any) -> list[str]:
         if text and text not in cleaned:
             cleaned.append(text)
     return cleaned[:8]
+
+
+# Types whose rows describe something durable. Write-time merging is allowed
+# across these but never across the ephemeral ones (recent_state, open_loop):
+# their validity window belongs to one observation, so absorbing or being
+# absorbed by a durable row would silently rewrite that window.
+_DURABLE_TYPES = frozenset({
+    "fact", "preference", "relationship", "episode", "insight",
+    "relationship_style",
+})
+
+
+def _write_merge_enabled() -> bool:
+    """MEMORY_WRITE_MERGE=0 disables the write-time near-duplicate fold (A/B)."""
+    return os.environ.get("MEMORY_WRITE_MERGE", "1") not in {"0", "false", "no"}
+
+
+def _json_list(value: Any) -> list[str]:
+    """Best-effort parse of a JSON string list column."""
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value]
+    try:
+        parsed = json.loads(value or "[]")
+    except (json.JSONDecodeError, TypeError):
+        return []
+    return [str(item) for item in parsed] if isinstance(parsed, list) else []
+
+
+def _number_tokens(text: str) -> tuple[str, ...]:
+    """Digit runs in a memory, order-insensitive.
+
+    Used to veto a near-duplicate merge: two rows that read alike but disagree on
+    numbers are an UPDATE (age, date, count, lucky number), not a duplicate, and
+    folding them would silently keep whichever text happened to be longer. Only
+    ASCII digits are recognised — the extractor writes dates and values in Arabic
+    numerals, and a Chinese numeral that slips through simply loses this veto
+    (it still has to clear cosine + type + wording to merge at all).
+    """
+    return tuple(sorted(re.findall(r"\d+", str(text or ""))))
+
+
+# Wording overlap a near-duplicate must ALSO show before it is folded away.
+# The vector proposes; the wording has to corroborate, because at write time a
+# false positive destroys a row instead of merely hiding a duplicate slot. This
+# also keeps a degenerate embedder (all texts mapping to one vector) from
+# swallowing the corpus. Measured 2026-09-11 on the 7 live duplicate pairs: their
+# Dice ran 0.458-0.873, while unrelated pairs in the same corpus sit near 0.12.
+_WRITE_MERGE_MIN_DICE = 0.30
 
 
 # One-time v5 cleanup: relative-time phrases that mark a memory as a frozen
@@ -129,11 +184,22 @@ def _renormalized_cosine(a: Optional[list[float]], b: Optional[list[float]]) -> 
 
     Floor/span are engine-specific and calibrated on the real DB
     (scripts/calibrate_embedding_thresholds.py):
-      - Qwen3-Embedding-0.6B: floor 0.40 / span 0.60 (default; unrelated
-        q-doc p99=0.557, related ≥0.52)
+      - Qwen3-Embedding-0.6B: floor 0.40 / span 0.60 (default)
       - bge-small-zh-v1.5 (rollback): floor 0.656 / span 0.344
     Overridable via MEMORY_COSINE_FLOOR / MEMORY_COSINE_SPAN for engine A/B.
     RE-MEASURE whenever the model file changes.
+
+    KNOWN CALIBRATION LIMIT (re-measured 2026-09-10 on the live active set,
+    n=75 docs / 300 q-doc pairs — do not trust a "clean separation" reading of
+    the defaults above):
+        related     query→doc min (excl. the documented `occupation` gap) 0.522
+        unrelated   query→doc p95 0.485 | p99 0.538 | max 0.548
+    The bands OVERLAP. The renormalized "vector_match" evidence line
+    (>= 0.25 → raw 0.55) therefore sits 0.002 above the worst unrelated pair
+    ever observed, i.e. it is a tail cut, not a separating threshold. The
+    calibration script's own suggestion degenerates to a negative gate on this
+    data. Treat vector_match as "worth one look", never as proof of relevance,
+    and re-measure before raising the vector weight in retrieval.score_memory.
     """
     if not a or not b or len(a) != len(b):
         return None
@@ -408,13 +474,9 @@ class MemoryStore:
                 updated_at   TEXT NOT NULL
             );
 
-            CREATE TABLE IF NOT EXISTS retrieval_audit (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                query TEXT NOT NULL,
-                character_id TEXT NOT NULL DEFAULT '',
-                result_json TEXT NOT NULL,
-                created_at TEXT NOT NULL
-            );
+            -- `retrieval_audit` used to be created here. It had no writer after
+            -- 2026-08-11 (commit 4556910) and no reader at all, so it was a dead
+            -- table kept alive by three list references; removed 2026-09-11.
             CREATE TABLE IF NOT EXISTS initiative_topic_usage (
                 character_id TEXT NOT NULL,
                 memory_id TEXT NOT NULL,
@@ -568,6 +630,198 @@ class MemoryStore:
             return None
         return _encode_vector(vector) if vector else None
 
+    def _merge_near_duplicate(
+        self, conn, *, character_id: str, memory_type: str, content: str,
+        tags_json: str, paraphrases_json: str, embedding_blob: Optional[bytes],
+        importance: float, confidence: float, observed_iso: Optional[str],
+        expires_at: Optional[str], now: str,
+    ) -> Optional[int]:
+        """Fold a new memory into an existing near-duplicate instead of inserting.
+
+        Why: retrieval-time collapse (retrieval.suppress_near_duplicates) hides
+        duplicate siblings from the prompt but does not stop them being STORED,
+        so the corpus kept growing sideways — measured 2026-09-11 on the live DB:
+        101 active rows carrying 7 near-duplicate pairs, e.g. three separate
+        "右脸异常感觉 / 未确认就医" rows and three "每隔几天回来确认还在" rows.
+        Merging at the write is the treat-the-source half of that fix.
+
+        Rule (identical to the retrieval-time collapse, so read and write agree):
+        cosine >= NEAR_DUP_COSINE or Dice >= NEAR_DUP_DICE. Types must match, or
+        BOTH must be durable — never across the ephemeral types, whose validity
+        window the other side would silently rewrite.
+
+        The EXISTING row survives (its id, type and created_at stay): content
+        keeps the longer text, retrieval keys are unioned, importance/confidence/
+        counters take the max, observed_at is refreshed. Both texts are logged so
+        the dropped variant stays recoverable. Fail-open: any problem returns
+        None and the caller inserts normally.
+        """
+        if not _write_merge_enabled() or not character_id or not content:
+            return None
+        try:
+            from app.memory.retrieval import (
+                NEAR_DUP_COSINE, _cosine, _dice, _ngrams, normalize,
+            )
+
+            new_vec = _decode_vector(embedding_blob)
+            new_grams = _ngrams(normalize(content))
+            rows = conn.execute(
+                "SELECT id, memory_type, content, tags, paraphrases, importance, "
+                "confidence, observed_at, expires_at, embedding, access_count, "
+                "last_retrieved_at FROM memories "
+                "WHERE character_id = ? AND active = 1",
+                (character_id,),
+            ).fetchall()
+            for row in rows:
+                other_type = str(row["memory_type"])
+                if other_type != memory_type and not (
+                    other_type in _DURABLE_TYPES and memory_type in _DURABLE_TYPES
+                ):
+                    continue
+                other_vec = _decode_vector(row["embedding"])
+                # The vector is REQUIRED to merge. Wording alone (Dice) is what
+                # the retrieval-time collapse may also use, but at write time a
+                # false positive DESTROYS a row rather than just hiding a
+                # duplicate slot, so the stricter signal is the only one that
+                # counts here.
+                if not (new_vec and other_vec):
+                    continue
+                if _cosine(new_vec, other_vec) < NEAR_DUP_COSINE:
+                    continue
+                # Numbers are usually the payload of a memory (age, date, count,
+                # lucky number), so two rows that look alike but disagree on
+                # digits are treated as distinct — an update, not a duplicate.
+                # Without this, "用户今年30岁" and "用户今年31岁" fold into one and
+                # the survivor is whichever text happened to be longer.
+                if _number_tokens(content) != _number_tokens(str(row["content"])):
+                    continue
+                # The vector proposes, the wording corroborates (see
+                # _WRITE_MERGE_MIN_DICE): merging is destructive, so it needs
+                # both signals, unlike the retrieval-time collapse which may use
+                # either alone.
+                if _dice(new_grams, _ngrams(normalize(str(row["content"])))) < _WRITE_MERGE_MIN_DICE:
+                    continue
+
+                self._fold_row(
+                    conn, keep_id=int(row["id"]), keep_content=str(row["content"]),
+                    keep_tags=_json_list(row["tags"]),
+                    keep_paraphrases=_json_list(row["paraphrases"]),
+                    keep_embedding=row["embedding"], keep_expires=row["expires_at"],
+                    incoming_content=content, incoming_tags=_json_list(tags_json),
+                    incoming_paraphrases=_json_list(paraphrases_json),
+                    incoming_embedding=embedding_blob, importance=importance,
+                    confidence=confidence, observed_iso=observed_iso,
+                    expires_at=expires_at, now=now,
+                )
+                logger.info(
+                    "Write-time merge: new %s folded into #%s (kept longer text; "
+                    "dropped variant: %r)",
+                    memory_type, row["id"],
+                    (str(row["content"]) if len(content) <= len(str(row["content"]))
+                     else content)[:80],
+                )
+                return int(row["id"])
+            return None
+        except Exception:
+            logger.exception(
+                "Write-time near-duplicate merge failed; inserting normally")
+            return None
+
+    def _fold_row(
+        self, conn, *, keep_id: int, keep_content: str, keep_tags: list[str],
+        keep_paraphrases: list[str], keep_embedding, keep_expires: Optional[str],
+        incoming_content: str, incoming_tags: list[str],
+        incoming_paraphrases: list[str], incoming_embedding, importance: float,
+        confidence: float, observed_iso: Optional[str], expires_at: Optional[str],
+        now: str,
+    ) -> str:
+        """Union an incoming memory into the surviving row. Returns the kept text.
+
+        Shared by the write path (`_merge_near_duplicate`) and maintenance
+        (`merge_duplicate_rows`) so both fold identical fields: longer text wins,
+        retrieval keys are unioned, importance/confidence take the max, the later
+        observation wins. Nothing is discarded silently — the caller logs the
+        variant that lost the length contest.
+        """
+        keep_content = (
+            incoming_content if len(incoming_content) > len(keep_content) else keep_content
+        )
+        tags = _clean_tags(keep_tags + incoming_tags)
+        paraphrases = _clean_paraphrases(keep_paraphrases + incoming_paraphrases)
+        blob = (
+            self._compute_embedding(keep_content, tags, paraphrases)
+            or keep_embedding or incoming_embedding
+        )
+        conn.execute(
+            "UPDATE memories SET content = ?, tags = ?, paraphrases = ?, "
+            "embedding = ?, importance = MAX(importance, ?), "
+            "confidence = MAX(confidence, ?), observed_at = COALESCE(?, observed_at), "
+            "expires_at = COALESCE(?, expires_at), updated_at = ?, state = 'active' "
+            "WHERE id = ?",
+            (
+                keep_content,
+                json.dumps(tags, ensure_ascii=False),
+                json.dumps(paraphrases, ensure_ascii=False),
+                blob, importance, confidence, observed_iso,
+                expires_at or keep_expires, now, keep_id,
+            ),
+        )
+        return keep_content
+
+    def merge_duplicate_rows(self, keep_id: int, drop_id: int) -> Optional[int]:
+        """Maintenance fold: absorb row `drop_id` into row `keep_id`.
+
+        Used by the one-time cleanup for duplicates written before the write-time
+        merge existed. The dropped row is deactivated, never deleted, so the
+        original record stays recoverable. Same rule as the write path — this
+        method assumes the caller already checked similarity.
+        """
+        now = datetime.now(timezone.utc).isoformat()
+        conn = self._get_conn()
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            rows = {
+                int(row["id"]): row
+                for row in conn.execute(
+                    "SELECT id, content, tags, paraphrases, embedding, importance, "
+                    "confidence, observed_at, expires_at, access_count "
+                    "FROM memories WHERE id IN (?, ?)", (keep_id, drop_id),
+                ).fetchall()
+            }
+            keep, drop = rows.get(int(keep_id)), rows.get(int(drop_id))
+            if keep is None or drop is None:
+                conn.rollback()
+                return None
+            dropped_observed = _sanitize_timestamp(str(drop["observed_at"] or ""))
+            dropped_text = self._fold_row(
+                conn, keep_id=int(keep_id), keep_content=str(keep["content"]),
+                keep_tags=_json_list(keep["tags"]),
+                keep_paraphrases=_json_list(keep["paraphrases"]),
+                keep_embedding=keep["embedding"], keep_expires=keep["expires_at"],
+                incoming_content=str(drop["content"]),
+                incoming_tags=_json_list(drop["tags"]),
+                incoming_paraphrases=_json_list(drop["paraphrases"]),
+                incoming_embedding=drop["embedding"],
+                importance=float(drop["importance"] or 0.0),
+                confidence=float(drop["confidence"] or 0.0),
+                observed_iso=dropped_observed.isoformat() if dropped_observed else None,
+                expires_at=drop["expires_at"], now=now,
+            )
+            conn.execute(
+                "UPDATE memories SET active = 0, updated_at = ? WHERE id = ?",
+                (now, int(drop_id)),
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            logger.exception("merge_duplicate_rows(%s <- %s) failed", keep_id, drop_id)
+            return None
+        logger.info(
+            "Merged duplicate #%s into #%s (dropped variant kept inactive: %r)",
+            drop_id, keep_id, dropped_text[:80],
+        )
+        return int(keep_id)
+
     def upsert_memory(
         self, *, memory_type: str, subject: str, predicate: str, content: str,
         character_id: str = "", importance: float = 0.5,
@@ -650,6 +904,21 @@ class MemoryStore:
                 )
                 conn.commit()
                 return int(existing["id"])
+            # Write-time merge (treat the source, not just the symptom): if this
+            # memory is a near-duplicate of one already stored under a different
+            # stable_key — which is the normal case, because the extractor
+            # rewords predicates and predicates freely — fold it into that row
+            # instead of inserting a sibling. Fail-open: None means "insert".
+            merged_into = self._merge_near_duplicate(
+                conn, character_id=character_id, memory_type=memory_type,
+                content=normalized_content, tags_json=tags_json,
+                paraphrases_json=paraphrases_json, embedding_blob=embedding_blob,
+                importance=importance, confidence=confidence,
+                observed_iso=observed_iso, expires_at=expires_at, now=now,
+            )
+            if merged_into is not None:
+                conn.commit()
+                return merged_into
             cursor = conn.execute(
                 "INSERT INTO memories(memory_type, subject, predicate, content, "
                 "character_id, stable_key, importance, confidence, tags, "
@@ -831,7 +1100,11 @@ class MemoryStore:
     def search_memories(
         self, query: str, *, character_id: str = "", limit: int = 10
     ) -> list[dict]:
-        from app.memory.retrieval import document_frequencies, score_memory
+        from app.memory.retrieval import (
+            document_frequencies,
+            score_memory,
+            suppress_near_duplicates,
+        )
         candidates = self.list_memories(character_id=character_id, limit=250)
         df = document_frequencies(candidates)
         # Vector channel: enabled uniformly for this ranking only when the
@@ -862,48 +1135,52 @@ class MemoryStore:
                     query_vector, _decode_vector(item.get("embedding"))
                 ) or 0.0
             score, reasons = score_memory(query, item, df=df)
-            # The 0.24 score bar exempts pinned-level rows: the vector weight
-            # set leaves < 0.24 for evidence-free rows, and the documented
-            # contract is that user-pinned memories always surface.
-            if (
-                score < 0.24
-                and float(item.get("importance", 0.5) or 0.5) < 0.9
-            ):
+            # The 0.24 score bar exempts pinned rows: the weight set leaves
+            # < 0.24 for evidence-free rows, and the documented contract is that
+            # user-pinned memories always surface. "Pinned" means the panel's
+            # pin value (PINNED_IMPORTANCE) — see lifecycle.py: extraction and
+            # merge cap their own importance below it, so a model rating itself
+            # highly cannot buy this exemption.
+            pinned = float(item.get("importance", 0.5) or 0.5) >= PINNED_IMPORTANCE
+            if score < 0.24 and not pinned:
                 continue
             # Retrieval noise gate: without lexical (or vector/tag) evidence an
             # entry passes purely on its weights (importance/confidence/recency/
             # familiarity sum to 0.34 > 0.24), which let unrelated-but-important
-            # memories crowd the limited retrieval slots every turn. Pinned-level
-            # importance (>= 0.9) is exempt so user-pinned rows always surface.
+            # memories crowd the limited retrieval slots every turn. Pinned rows
+            # are exempt so user-pinned memories always surface.
             lexical_evidence = bool(
                 {"direct_match", "semantic_overlap", "tag_match", "vector_match"}
                 & set(reasons)
             )
-            if (
-                not lexical_evidence
-                and float(item.get("importance", 0.5) or 0.5) < 0.9
-            ):
+            if not lexical_evidence and not pinned:
                 continue
             item["score"] = round(score, 4)
             item["reasons"] = reasons or ["importance"]
             ranked.append(item)
         ranked.sort(key=lambda row: row["score"], reverse=True)
-        # Cross-encoder precision pass — wired but DORMANT by default:
-        # measured 2026-09-06 on tests/fixtures/memory_eval.json (14 expect_any
-        # cases) as 13/14 with and without — no measurable gain over the
-        # lexical+vector fusion. Flip RERANKER_RETRIEVAL=1 to activate; the
-        # pass is fail-open and annotated with rerank_score.
-        if os.environ.get("RERANKER_RETRIEVAL", "0") == "1":
-            try:
-                from app.memory.reranker import rerank_ranking
-
-                ranked = rerank_ranking(
-                    query, ranked,
-                    text_of=lambda row: str(
-                        row.get("content") or row.get("fact") or ""),
-                )
-            except Exception:
-                pass
+        # One slot should carry one piece of information. The corpus accumulates
+        # sibling rows (same fact, reworded, new predicate) and they were
+        # pushing the actual answer off rank 1 while double-spending the slots.
+        # MEMORY_NEAR_DUP=0 disables the collapse (A/B measurement + rollback).
+        if os.environ.get("MEMORY_NEAR_DUP", "1") not in {"0", "false", "no"}:
+            ranked = suppress_near_duplicates(
+                ranked, vector_of=lambda row: _decode_vector(row.get("embedding"))
+            )
+        # No cross-encoder pass here, and no cross-encoder anywhere: the
+        # reranker was removed from the project on 2026-09-11. The retrieval
+        # wiring went first, after it was finally measured with a metric that
+        # can see ordering (N=87 paraphrase queries on the live corpus, same
+        # code, suppression on, CPU fp32 so both runs are comparable):
+        #     without it -> rank_info@1 89%, MRR_info 0.924
+        #     with it    -> rank_info@1 79%, MRR_info 0.867
+        #     recall_info@5 unchanged at 98% both ways
+        # i.e. it cost 10 points of rank-1 accuracy and bought nothing. The
+        # mechanism was visible in the scores: on these short Chinese memories
+        # P(yes) is near-degenerate (0.0436 for every pair in a probe of one
+        # retrieval head), so "reordering by relevance" was reordering by
+        # noise. The earlier 17/17-vs-17/17 reading came from a suite whose
+        # metric was recall, which cannot see ordering at all.
         results = ranked[:limit]
         now = datetime.now(timezone.utc).isoformat()
         # Surface usage: bump access_count + last_retrieved_at on structured
@@ -1019,6 +1296,69 @@ class MemoryStore:
         self._get_conn().commit()
         return {"embedded": embedded, "engine_changed": engine_changed}
 
+    def rows_missing_retrieval_keys(
+        self, character_id: str = "", limit: int = 50
+    ) -> list[dict]:
+        """Active rows the extractor has not yet given retrieval keys.
+
+        tags/paraphrases are the channel that lets a differently-worded query
+        reach a row it shares no surface text with ("我的职业是什么" →
+        "用户是软件开发人员"). Rows stored before the extractor emitted them are
+        permanently unreachable that way — measured 2026-09-10: 71 of 83 active
+        rows (86%), including every row from July and August.
+        """
+        clauses = ["active = 1", "(paraphrases IS NULL OR paraphrases IN ('', '[]'))"]
+        params: list[Any] = []
+        if character_id:
+            clauses.append("character_id = ?")
+            params.append(character_id)
+        rows = self._get_conn().execute(
+            "SELECT id, content, memory_type, tags, paraphrases FROM memories "
+            "WHERE " + " AND ".join(clauses) +
+            " ORDER BY importance DESC, id ASC LIMIT ?",
+            (*params, max(1, int(limit))),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    def set_retrieval_keys(
+        self, memory_id: int, tags: list[str], paraphrases: list[str]
+    ) -> bool:
+        """Write retrieval keys onto an existing row and re-embed its document.
+
+        The embedded document is content + tags + paraphrases
+        (`_compose_document`), so adding keys without re-embedding would leave
+        the vector describing a document that no longer exists.
+
+        `updated_at` is deliberately NOT bumped: this restores keys that were
+        missing from an old row, it is not new information about the user, and
+        touching the activity clock would fake the recency signal and reset
+        decay.
+        """
+        row = self._get_conn().execute(
+            "SELECT id, content FROM memories WHERE id = ?", (int(memory_id),)
+        ).fetchone()
+        if row is None:
+            return False
+        clean_tags = _clean_tags(tags)
+        clean_paraphrases = _clean_paraphrases(paraphrases)
+        if not clean_tags and not clean_paraphrases:
+            return False
+        blob = self._compute_embedding(
+            str(row["content"]), clean_tags, clean_paraphrases
+        )
+        self._get_conn().execute(
+            "UPDATE memories SET tags = ?, paraphrases = ?, "
+            "embedding = COALESCE(?, embedding) WHERE id = ?",
+            (
+                json.dumps(clean_tags, ensure_ascii=False),
+                json.dumps(clean_paraphrases, ensure_ascii=False),
+                blob,
+                int(memory_id),
+            ),
+        )
+        self._get_conn().commit()
+        return True
+
     def save_character_state(self, character_id: str, state: dict) -> None:
         now = datetime.now(timezone.utc).isoformat()
         self._get_conn().execute(
@@ -1068,7 +1408,7 @@ class MemoryStore:
         conn = self._get_conn()
         counts: dict[str, int] = {}
         with conn:
-            for table in ("facts", "logs", "retrieval_audit", "usage_events"):
+            for table in ("facts", "logs", "usage_events"):
                 counts[table] = int(conn.execute(
                     f"SELECT COUNT(*) FROM {table} WHERE character_id = ''"
                 ).fetchone()[0])
@@ -1199,7 +1539,7 @@ class MemoryStore:
         counts: dict[str, int] = {}
         tables = (
             "facts", "logs", "turn_commits", "memories", "character_states",
-            "retrieval_audit", "initiative_topic_usage", "usage_events",
+            "initiative_topic_usage", "usage_events",
         )
         with conn:
             for table in tables:

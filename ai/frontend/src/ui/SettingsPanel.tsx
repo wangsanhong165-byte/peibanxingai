@@ -55,17 +55,55 @@ const LIVE2D_TOGGLES = [
   { key: 'live2dClickFeedback' as const, label: '点击反馈', desc: '点击或拖动模型时触发互动回应' },
 ]
 
-const CALIBRATION_CONTROLS = [
-  { logical: 'head.x', label: '头部左右', min: -20, max: 20, step: .5 },
-  { logical: 'head.y', label: '头部俯仰', min: -16, max: 16, step: .5 },
-  { logical: 'head.z', label: '头部倾斜', min: -14, max: 14, step: .5 },
-  { logical: 'body.x', label: '身体左右', min: -9, max: 9, step: .25 },
-  { logical: 'body.y', label: '身体俯仰', min: -7, max: 7, step: .25 },
-  { logical: 'eye.x', label: '视线左右', min: -1, max: 1, step: .05 },
-  { logical: 'eye.y', label: '视线上下', min: -1, max: 1, step: .05 },
-  { logical: 'mouth.open', label: '嘴巴张合', min: 0, max: 1, step: .05 },
-  { logical: 'mouth.form', label: '嘴型变化', min: -1, max: 1, step: .05 },
-] as const
+interface CalibrationControl {
+  logical: string
+  label: string
+  min: number
+  max: number
+  step: number
+  /** 原生参数直驱（character:parameter_probe，mixer 优先级 95）；缺省走逻辑校准层（优先级 90，校准模式生效）。 */
+  raw?: string
+  /** 滑条静止位（显示初值，如尾根自然位 45）。 */
+  rest?: number
+  group: CalibrationGroupId
+}
+
+type CalibrationGroupId = 'head-body' | 'gaze-lid' | 'brow-mouth' | 'emotion' | 'expression'
+
+const CALIBRATION_GROUPS: ReadonlyArray<{ id: CalibrationGroupId; title: string }> = [
+  { id: 'head-body', title: '头 / 躯干' },
+  { id: 'gaze-lid', title: '视线 / 眼睑' },
+  { id: 'brow-mouth', title: '眉 / 嘴' },
+  { id: 'emotion', title: '耳尾 / 呼吸' },
+  { id: 'expression', title: '表情差分（自定义参数）' },
+]
+
+const CALIBRATION_CONTROLS: readonly CalibrationControl[] = [
+  { logical: 'head.x', label: '头部左右', min: -20, max: 20, step: .5, group: 'head-body' },
+  { logical: 'head.y', label: '头部俯仰', min: -16, max: 16, step: .5, group: 'head-body' },
+  { logical: 'head.z', label: '头部倾斜', min: -14, max: 14, step: .5, group: 'head-body' },
+  { logical: 'body.x', label: '身体左右', min: -9, max: 9, step: .25, group: 'head-body' },
+  { logical: 'body.y', label: '身体俯仰', min: -7, max: 7, step: .25, group: 'head-body' },
+  { logical: 'body.z', label: '身体倾斜', min: -9, max: 9, step: .25, group: 'head-body' },
+  { logical: 'eye.x', label: '视线左右', min: -1, max: 1, step: .05, group: 'gaze-lid' },
+  { logical: 'eye.y', label: '视线上下', min: -1, max: 1, step: .05, group: 'gaze-lid' },
+  { logical: 'blink.left', label: '左眼开闭', min: 0, max: 1.2, step: .02, raw: 'ParamEyeLOpen', rest: 1, group: 'gaze-lid' },
+  { logical: 'blink.right', label: '右眼开闭', min: 0, max: 1.2, step: .02, raw: 'ParamEyeROpen', rest: 1, group: 'gaze-lid' },
+  { logical: 'brow.left.y', label: '左眉上下', min: -1, max: 1, step: .05, raw: 'ParamBrowLY', group: 'brow-mouth' },
+  { logical: 'brow.right.y', label: '右眉上下', min: -1, max: 1, step: .05, raw: 'ParamBrowRY', group: 'brow-mouth' },
+  { logical: 'mouth.open', label: '嘴巴张合', min: 0, max: 1, step: .05, group: 'brow-mouth' },
+  { logical: 'mouth.form', label: '嘴型变化', min: -1, max: 1, step: .05, group: 'brow-mouth' },
+  { logical: 'ear.left.forward', label: '左耳前后', min: -1, max: 1, step: .05, raw: 'Param239', group: 'emotion' },
+  { logical: 'ear.right.forward', label: '右耳前后', min: -1, max: 1, step: .05, raw: 'Param250', group: 'emotion' },
+  { logical: 'tail.root', label: '尾根摆动', min: -45, max: 45, step: 1, raw: 'Param_Angle_Rotation_1_ArtMesh572', rest: 45, group: 'emotion' },
+  { logical: 'breath', label: '呼吸幅度', min: 0, max: 1, step: .02, raw: 'ParamBreath', rest: .5, group: 'emotion' },
+  { logical: 'Param211', label: '不悦眉', min: 0, max: 1, step: .05, raw: 'Param211', group: 'expression' },
+  { logical: 'Param212', label: '生气眉', min: 0, max: 1, step: .05, raw: 'Param212', group: 'expression' },
+  { logical: 'Param217', label: '悲伤眉', min: 0, max: 1, step: .05, raw: 'Param217', group: 'expression' },
+  { logical: 'Param37', label: '脸红', min: 0, max: 1, step: .05, raw: 'Param37', group: 'expression' },
+  { logical: 'Param38', label: '笑眼软化', min: 0, max: 1, step: .05, raw: 'Param38', group: 'expression' },
+  { logical: 'Param216', label: '鼓嘴', min: 0, max: 1, step: .05, raw: 'Param216', group: 'expression' },
+]
 
 type TabId = 'general' | 'vision' | 'appearance' | 'about'
 type GeneralSectionId = 'window' | 'interaction' | 'llm' | 'voice'
@@ -1600,30 +1638,37 @@ function AnimationTab({ settings, onSettingChange, accessoryParts, accessoryStat
             {calibrating ? '结束校准' : '开始校准'}
           </button>
         </div>
-        {calibrating && (
-          <div style={styles.calibrationGrid}>
-            {CALIBRATION_CONTROLS.map(control => {
-              const value = calibrationValues[control.logical] ?? 0
-              return (
-                <RangeSetting
-                  key={control.logical}
-                  label={control.label}
-                  value={value}
-                  min={control.min}
-                  max={control.max}
-                  step={control.step}
-                  onChange={(next) => {
-                    setCalibrationValues(current => ({ ...current, [control.logical]: next }))
-                    eventBus.emit('character:calibration_override', {
-                      logicalParameter: control.logical,
-                      value: next,
-                    })
-                  }}
-                />
-              )
-            })}
+        {calibrating && CALIBRATION_GROUPS.map(group => (
+          <div key={group.id} style={styles.calibrationGroup}>
+            <div style={styles.calibrationGroupTitle}>{group.title}</div>
+            <div style={styles.calibrationGroupRows}>
+              {CALIBRATION_CONTROLS.filter(control => control.group === group.id).map(control => {
+                const value = calibrationValues[control.logical] ?? control.rest ?? 0
+                return (
+                  <RangeSetting
+                    key={control.logical}
+                    label={control.label}
+                    value={value}
+                    min={control.min}
+                    max={control.max}
+                    step={control.step}
+                    onChange={(next) => {
+                      setCalibrationValues(current => ({ ...current, [control.logical]: next }))
+                      if (control.raw) {
+                        eventBus.emit('character:parameter_probe', { parameterId: control.raw, value: next })
+                      } else {
+                        eventBus.emit('character:calibration_override', {
+                          logicalParameter: control.logical,
+                          value: next,
+                        })
+                      }
+                    }}
+                  />
+                )
+              })}
+            </div>
           </div>
-        )}
+        ))}
       </div>
     </div>
   )
@@ -2400,6 +2445,13 @@ const styles: Record<string, React.CSSProperties> = {
     display: 'flex', flexDirection: 'column', gap: 5,
     marginTop: theme.spacing.md, paddingTop: theme.spacing.md,
     borderTop: `1px solid ${theme.colors.border}`,
+  },
+  calibrationGroup: { marginTop: theme.spacing.sm },
+  calibrationGroupTitle: {
+    color: theme.colors.text.muted, fontSize: theme.fontSize.xs, marginBottom: 2,
+  },
+  calibrationGroupRows: {
+    display: 'flex', flexDirection: 'column', gap: 5,
   },
   runtimeMonitor: {
     display: 'flex', flexDirection: 'column', gap: theme.spacing.md,

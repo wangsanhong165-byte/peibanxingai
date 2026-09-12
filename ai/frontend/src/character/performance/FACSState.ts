@@ -19,20 +19,6 @@ export interface FACSState {
 
 export type PartialFACSState = Partial<FACSState>
 
-export function addFACS(...layers: PartialFACSState[]): FACSState {
-  const result = neutralFACS()
-  for (const layer of layers) {
-    for (const key of facsKeys) result[key] += layer[key] ?? 0
-  }
-  return clampFACS(result)
-}
-
-export function scaleFACS(state: PartialFACSState, weight: number): PartialFACSState {
-  return Object.fromEntries(
-    Object.entries(state).map(([key, value]) => [key, (value ?? 0) * weight]),
-  ) as PartialFACSState
-}
-
 export function facsFromVAD(vad: VADVector): PartialFACSState {
   const positive = Math.max(0, vad.valence)
   const negative = Math.max(0, -vad.valence)
@@ -88,16 +74,7 @@ export function neutralFACS(): FACSState {
   }
 }
 
-function clampFACS(state: FACSState): FACSState {
-  const result = { ...state }
-  for (const key of facsKeys) result[key] = clamp(result[key], -1, 1)
-  return result
-}
-const facsKeys: Array<keyof FACSState> = [
-  'browInnerUp', 'browOuterUp', 'eyeBlinkL', 'eyeBlinkR', 'eyeSquint',
-  'mouthSmile', 'mouthPucker', 'gazeX', 'gazeY',
-  'headX', 'headY', 'headZ', 'bodyX', 'bodyY',
-]
+
 function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value))
 }

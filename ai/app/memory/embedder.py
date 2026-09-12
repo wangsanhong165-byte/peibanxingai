@@ -52,6 +52,30 @@ def _max_tokens() -> int:
     except (TypeError, ValueError):
         return 1024
 
+def _threads() -> int:
+    """Intra-op threads for the ONNX session.
+
+    This was hard-pinned to 1 (presumably to avoid starving the voice loop), and
+    the query encode sits on the turn path, so it was latency the user felt.
+    Measured 2026-09-11 on the 16-core/32-thread host the project runs on, same
+    model, same text (docs/memory-personality-audit-2026-09-10.md §14):
+
+        threads   query ms   document ms
+        1         89.1       50.8        <- was the default
+        2         57.0       42.3
+        4         36.9       27.6        <- chosen (2.4x on the turn path)
+        8         33.4       27.2
+
+    4 leaves 28 logical CPUs to the voice stack and the rest of the app, and the
+    burst is ~37 ms once per turn. Quality is unaffected by the thread count; the
+    suite/recall numbers were re-checked after the change.
+    """
+    try:
+        return max(1, int(os.environ.get("MEMORY_EMBEDDING_THREADS", "4")))
+    except (TypeError, ValueError):
+        return 4
+
+
 _instance: Optional["LocalEmbedder"] = None
 
 
@@ -117,7 +141,7 @@ class LocalEmbedder:
             from tokenizers import Tokenizer
 
             options = onnxruntime.SessionOptions()
-            options.intra_op_num_threads = 1
+            options.intra_op_num_threads = _threads()
             options.inter_op_num_threads = 1
             self._session = onnxruntime.InferenceSession(
                 str(self._model_path),

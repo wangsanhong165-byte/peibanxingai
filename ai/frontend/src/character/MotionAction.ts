@@ -13,6 +13,8 @@ export const MOTION_PRIMITIVES = [
   'look_right',
   'breathe',
   'shrug',
+  // 2026-09-05 narrative tokens (口是心非 leak body language):
+  'peek',
 ] as const
 
 export type MotionPrimitive = typeof MOTION_PRIMITIVES[number]
@@ -347,45 +349,94 @@ function primitiveFrames(primitive: MotionPrimitive): PrimitiveFrame[] {
   // Peaks keep the Phase-A calibration amplitudes (docs/live2d-tuning-plan.md).
   switch (primitive) {
     case 'nod':
+      // 2026-09-08 ear accent: ears perk forward on the downbeat (agreeing
+      // ears) — ear.front/back is a calibrated-VISIBLE channel (ear.z swing
+      // reads at ±1), body is not.
       return [
         { progress: 0, values: { 'head.y': 0 } },
-        { progress: .10, values: { 'head.y': -9 } },
-        { progress: .40, values: { 'head.y': -10 } },
-        { progress: .72, values: { 'head.y': 5 } },
+        { progress: .10, values: { 'head.y': -9, 'ear.left.forward': .26, 'ear.right.forward': .26 } },
+        { progress: .40, values: { 'head.y': -10, 'ear.left.forward': .3, 'ear.right.forward': .3 } },
+        { progress: .72, values: { 'head.y': 5, 'ear.left.forward': .1, 'ear.right.forward': .1 } },
         { progress: 1, values: { 'head.y': 0 } },
       ]
     case 'tilt_left':
-      return axisFrames('head.z', -12)
-    case 'tilt_right':
-      return axisFrames('head.z', 12)
-    case 'lean_forward':
-      return weightedFrames({ 'body.y': 6, 'head.y': 3 })
-    case 'lean_back':
-      return weightedFrames({ 'body.y': -5, 'head.y': -2 })
-    case 'sway':
-      // Asymmetric travel with unequal endpoints: same time and distance
-      // both ways reads as a metronome, not a weight shift. Lateral twist is
-      // medium mass — soft attack, small overshoot.
+      // 2026-09-07: a sassy tilt commits slower than a nod (the head travels
+      // with attitude, not alarm) — the .10 snappy attack read as whip-fast
+      // at 12deg (user report: 快速歪头). Weighted attack + soft overshoot.
+      // 2026-09-08 ear accent: the LOW-side ear folds back, the high side
+      // perks — head-tilt ear language.
       return [
-        { progress: 0, values: { 'body.x': 0, 'head.z': 0 } },
-        { progress: .16, values: { 'body.x': -7, 'head.z': -4 } },
-        { progress: .45, values: { 'body.x': -7.4, 'head.z': -4.2 } },
-        { progress: .78, values: { 'body.x': 6.4, 'head.z': 3.6 } },
-        { progress: 1, values: { 'body.x': 0, 'head.z': 0 } },
+        { progress: 0, values: { 'head.z': 0 } },
+        { progress: .2, values: { 'head.z': -12, 'ear.left.forward': -.38, 'ear.right.forward': .16 } },
+        { progress: .55, values: { 'head.z': -13.5, 'ear.left.forward': -.42, 'ear.right.forward': .18 } },
+        { progress: .85, values: { 'head.z': -11, 'ear.left.forward': -.3, 'ear.right.forward': .12 } },
+        { progress: 1, values: { 'head.z': 0 } },
+      ]
+    case 'tilt_right':
+      return [
+        { progress: 0, values: { 'head.z': 0 } },
+        { progress: .2, values: { 'head.z': 12, 'ear.right.forward': -.38, 'ear.left.forward': .16 } },
+        { progress: .55, values: { 'head.z': 13.5, 'ear.right.forward': -.42, 'ear.left.forward': .18 } },
+        { progress: .85, values: { 'head.z': 11, 'ear.right.forward': -.3, 'ear.left.forward': .12 } },
+        { progress: 1, values: { 'head.z': 0 } },
+      ]
+    case 'lean_forward':
+      // 2026-09-07 budget re-allocation: body.y pitch is a visually dead
+      // channel on shirone (user slider test, max = imperceptible) — the
+      // lean-in reads through HEAD pitch with a small torso residual.
+      // 2026-09-08: ears fold back on the approach (shy lean-in language).
+      return weightedFrames({
+        'head.y': 4.5, 'body.y': 1.5,
+        'ear.left.forward': -.26, 'ear.right.forward': -.26,
+      })
+    case 'lean_back':
+      return weightedFrames({ 'head.y': -3.5, 'body.y': -1 })
+    case 'sway':
+      // 2026-09-08 calibration rewire: body.x is a visually DEAD channel
+      // (±10 full swing diffs below idle jitter), so the weight shift reads
+      // through head.z tilt with a token torso residual and a counter-gaze —
+      // the eyes stay with the viewer while the weight travels.
+      return [
+        { progress: 0, values: { 'body.x': 0, 'head.z': 0, 'eye.x': 0 } },
+        { progress: .16, values: { 'body.x': -2.2, 'head.z': -5.4, 'eye.x': .15 } },
+        { progress: .45, values: { 'body.x': -2.4, 'head.z': -5.8, 'eye.x': .18 } },
+        { progress: .78, values: { 'body.x': 2, 'head.z': 4.9, 'eye.x': -.14 } },
+        { progress: 1, values: { 'body.x': 0, 'head.z': 0, 'eye.x': 0 } },
       ]
     case 'look_left':
       return fluidLookFrames(-1)
     case 'look_right':
       return fluidLookFrames(1)
     case 'breathe':
-      return fluidFrames({ 'body.y': 3.5 })
+      // body.y dead channel — the breath beat rides the head instead.
+      return fluidFrames({ 'head.y': 2 })
     case 'shrug':
-      return combinedFrames({ 'body.y': 3.5, 'head.z': 2.5 })
+      // 2026-09-08: the readable shrug on shirone is the head.z
+      // shoulder-illusion + a small head tuck; body.y stays a token residual
+      // (dead channel). Ears flick up — the questioning accent the static
+      // skeleton can't show through actual shoulders.
+      return combinedFrames({
+        'head.z': 4, 'head.y': -1.4, 'body.y': .8,
+        'ear.left.forward': .32, 'ear.right.forward': .32,
+      })
+    case 'peek': {
+      // 口是心非泄露帧: eyes dart back toward the user while the head stays
+      // mostly turned away — the "trying not to care but looking" beat.
+      // direction: +side = eyes return toward front from a turn-away.
+      // (unblock 2026-09-05: `side` was referenced but never defined; the
+      // arbiter's mirror alternation flips sides across plays.)
+      // 2026-09-08 ear accent: the ear on the peek side rotates toward the
+      // user, the far ear flattens — caught-looking ear language.
+      const side = 1
+      return [
+        { progress: 0, values: { 'eye.x': 0, 'head.x': 0 } },
+        { progress: .18, values: { 'eye.x': side * .7, 'head.x': side * 2, 'ear.right.forward': .5, 'ear.left.forward': -.18 } },
+        { progress: .55, values: { 'eye.x': side * .5, 'head.x': side * 3.5, 'ear.right.forward': .55, 'ear.left.forward': -.22 } },
+        { progress: .85, values: { 'eye.x': side * .12, 'head.x': side * .8, 'ear.right.forward': .15 } },
+        { progress: 1, values: { 'eye.x': 0, 'head.x': 0 } },
+      ]
+    }
   }
-}
-
-function axisFrames(parameter: string, peak: number): PrimitiveFrame[] {
-  return combinedFrames({ [parameter]: peak })
 }
 
 function combinedFrames(values: Record<string, number>): PrimitiveFrame[] {

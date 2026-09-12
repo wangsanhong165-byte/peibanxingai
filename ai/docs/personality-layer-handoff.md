@@ -1,0 +1,584 @@
+# 人格层审计 · 交接文档
+
+> ## ⚠️ 共享工作区约定（2026-09-12 加入 —— 两个对话在同时改这棵树）
+>
+> 事实：分支 `feature/expression-director`，**117 个未提交改动、0 暂存**，两个 Agent 共用一棵工作树。
+> 后果：**改同一个文件＝静默覆盖**（git 不会报冲突，因为没有分支、没有 merge）；
+> 任何 `git checkout / restore / stash / reset` 都会**静默抹掉另一方的工作**。
+>
+> **约定（双方遵守）**
+> 1. **地盘划分**：记忆层那条线负责 `app/memory/**`、`scripts/**`、`docs/memory-personality-audit-*.md`；
+>    人格层这条线负责 `app/runtime/**`、`docs/personality-layer-handoff.md`。
+>    **实际重叠（2026-09-12 用 `git diff` 逐文件核实，不是推断）**：记忆层这条线在人格层地盘里**只动过 1 个文件**
+>    —— `app/runtime/steps/emotion_step.py`（23:40，加情绪第三档兜底观测），之后不再碰 `app/runtime/**`。
+>    （此前本节曾写"人格层改过 `app/memory/compiler.py`、`prompts.py`"——**那条是错的**，
+>    经 `git diff` 核实那些改动属记忆层自己，已删除该误指。）
+>    **真正的结构性风险不是谁越界，而是两个工作流在接缝文件上天然重合**：
+>    `app/memory/prompts.py`（抽取/人设提示词文本）、`app/memory/compiler.py`（编译出的上下文最终注入人设提示）、
+>    `app/runtime/prompt_compiler.py`（组装人设+记忆）、`app/runtime/steps/emotion_step.py`（情绪→表演桥）。
+>    这些文件双方都可能出于正当理由改动 → **改前必须在下面记一行**。
+> 2. **动手前先看 mtime**：要改的文件若最近几分钟被动过、且不在自己的清单里 → **停手并说明**，不要覆盖。
+> 3. **禁止** `git checkout/restore/stash/reset`（会抹掉对方未提交改动里的对应部分）。
+> 4. **跑测试的人对整棵树负责**：套件是全量的，"我这边绿了"≠对方的改动没问题；
+>    报告测试结果必须写明"跑的是哪个时刻的树"。
+> 5. **尽快提交一个回滚点**（任一方或用户决定）：117 个未提交改动目前**没有任何恢复点**。
+
+**给谁**：下一个接手「人格层」审计的对话/Agent。假设你对本项目零了解。
+**写于**：2026-09-11，由「记忆层审计」那一轮交接而来；同日做过一轮**数字与行号复核**（见下）。
+**记忆层参考**：`docs/memory-personality-audit-2026-09-10.md`（83,120 B，§0–§17，那一轮的完整方法与证据）。
+
+**证据分级（先读这条）**
+- 【本轮实测】：2026-09-11 在这台机器上重跑/重读了产出，命令与原始输出写在正文里。
+- 【继承】：上一轮写下、本轮**未复测**，用之前请自己核（尤其日期久远的那几份）。
+- 行号是【本轮实测】当次检出值。代码一动就漂，**引用前先 `Select-String` 确认**。
+
+---
+
+## 0. 一句话结论先说
+
+**人格层不是荒地，但从来没有被"度量"过。**
+
+【本轮实测】它已有的家底，精确到数字（别再沿用旧稿的"30 / 16"）：
+
+| 资产 | 实测数字 | 出处 |
+|---|---|---|
+| 表演模块（`frontend/src/character/performance/`） | **28 个文件 = 22 模块 + 6 测试** | 目录清点 |
+| 顶层角色模块（`frontend/src/character/*.ts`） | **46 个 = 26 模块 + 20 测试** | 目录清点 |
+| 角色区测试文件（递归含 `live2d/`、`performance/`） | **30 个**；其中 **26 个**接进 npm 脚本（`test` + **`pretest`**，别只看 `test`） | 集合差集，见 §5.6 |
+| 整套前端测试清单 | **48 个文件，0 失败，6 秒**（`test` 46 + `pretest` 2） | 逐文件循环，见 §10 |
+| 后端 pytest | **993 passed / 30 skipped / 0 failed（82.3 s）** | `-p no:cacheprovider --basetemp=.tmp/bt-clean` |
+| 表演/皮套相关文档 | **9 份**（不含本文件与上次的记忆层审计报告；不是旧稿说的"5 份"），互相重叠且**至少 3 份已过时** | 对账表见 §3.2 |
+| 皮套能力档案 | `config/avatar_profiles/shirone.json`（12,499 B）+ 另 5 个皮套 | 目录清点 |
+
+**缺的是**：① 一套可复现的**输出体验评测**；② 一份从**真实转录**里长出来的缺陷分类法；③ 一个人来**对账那 9 份互相重叠的文档**。
+
+**本轮（2026-09-12）补上了第一块：** 这一层第一次有了可查的数字（`scripts/personality_report.py`，500 轮真实数据，见 §10.2），
+也有了第一个**冻结输入 A/B 与一条落地的机制性修复**（见 §10.3）。
+它量出的头号事实是——**问题不在表演层写得好不好，而在给它的控制信号是平的**：
+`attention` 500/500 恒为 `user`、`energy` 76% 恰好 0.5、`intensity` 64% 恰好 0.5、
+`contextTags` 86% 是死重、情绪 90% 挤在 4 个值上且 `love` 从未出现。
+**LLM 的六个输出字段里只有 `emotion` 和 `behavior` 有真实方差** ——
+再多的表演代码也只是在同一条扁平的信号上做插值。
+
+---
+
+## 1. 先反驳一句：「和记忆层一样操作」只对一半
+
+上一轮我先提出"人格层照记忆层的做法来"，**用户反驳**，理由如下（这是本节的主内容，别改回去）：
+
+| | 记忆层 | 人格层 |
+|---|---|---|
+| **真值** | 有客观靶子：某个事实**该不该被召回** → 能算 recall/MRR | **没有自动真值**：judge 只能是人（或**先经人工标定准确率**的 LLM-judge） |
+| **快照** | 一个 SQLite 库（`data/memory/memory.db`：3180 条 `logs`、274 条 `memories`） | 产生一轮回复的**全部输入**：角色卡 + `pinned.md` + 编译记忆 + 情绪状态 + 表演策略 + 皮套参数 + 当轮上下文 |
+| **失败可见性** | 缺漏/错配可从数据里抓出来 | 风格/一致性/连续性**在聚合指标里看不见**，只能读转录 |
+| **改错代价** | 数据，可回滚，用户看不见 | **改的是"声音"，用户立刻感到**，而且**归因困难**（是 prompt？情绪映射？还是表演层？） |
+| **能照搬的** | **真实数据优先**、`file:line` 证据、**一次只动一样 + 干净重启**、前后同口径计量、可开关 A/B、有据才删 | 同左 —— **只有这几条是通用的** |
+
+**所以：能复现的不是"真值数字"，而是「冻结输入 + 盲测 A/B + 可判读 rubric」。**
+任何给这一层报出的"分数"都必须标明是**谁按什么 rubric 打的**，不能伪装成测量。
+**「召回率」那类指标在这一层根本不存在** —— 不要发明一个来交差。
+
+顺带一条纪律：**一次只动一层**。人格层的回归极难归因，把 prompt、情绪映射、表演参数混在一批改，出事了你分不出是谁干的。
+
+---
+
+## 2. 范围：两条独立的线，用不同方法
+
+| 线 | 位置（【本轮实测】确认存在） | 方法 |
+|---|---|---|
+| **A 语言人格** | `app/domain/character/*`、`app/runtime/{prompt_compiler,prompts,prompt_config,prompt_overrides,semantic_performance,character_intent,character_learning}.py`、`app/runtime/steps/{character_step,emotion_step}.py`、`app/memory/compiled/**`（`alice/`、`jingyu/`、`monika/` 三个角色目录） | 转录盲测 + rubric；改一层跑一次 |
+| **B 表演人格** | `frontend/src/character/performance/**`（**22 模块 + 6 测试**）、`frontend/src/character/*.ts`（**26 模块 + 20 测试**）、`config/avatar_profiles/*.json`（6 个） | **已有 harness**：`performance-pipeline-harness.ts` + `performance-scenarios.test.ts`（18,052 B）跑确定性场景 |
+
+**不要把 A 和 B 混着改。** A 的 bug 会伪装成 B 的 bug（例如"她反应慢"可能其实是 prompt 太长）。
+
+---
+
+## 3. 必读清单 + 那几份重叠文档的对账表
+
+### 3.1 先读（按顺序）
+
+| 文件 | 大小 / 日期 | 为什么 |
+|---|---|---|
+| `docs/memory-personality-audit-2026-09-10.md` | 83,120 B | 记忆层那一轮的**方法样板**：怎么用真实日志建立基线、怎么避免自证式度量。§16.3（:1255「我踩的四个坑」）、§8.3（:389 哨兵实验）必读 |
+| `docs/performance-recipes-sop.md` | 12,706 B | 表演侧**当前有效**的 SOP：配方、场景、阈值、§7 防镜像漂移硬规则 |
+| `app/runtime/prompt_compiler.py` | — | 语言人格的装配点（见 §6） |
+| `frontend/src/character/performance-pipeline-harness.ts` | 295 行 | B 线的确定性入口（见 §6） |
+
+### 3.2 对账表（这 9 份互相重叠，**文档不是证据**）
+
+| 文档 | 大小| 自述日期/状态 | 还准吗（【本轮实测】读到的原文） | 对账动作 |
+|---|---|---|---|---|
+| `performance-recipes-sop.md` | 12.7 KB | 2026-09-06 | 当前 SOP，含 §7 防漂移硬规则 | **作为基准**；§4 有一句已被推翻（见 §5.6） |
+| `PERFORMANCE_AUDIT.md` | 18.5 KB | **2026-07-28**，branch `2.4`，HEAD `831c16e` | **危险过时**：正文写"Bridge 服务器已在端口 **9528** 运行"，而现在桥端口是 **19206**（`config/services.json:53`）。它其实是**全栈 V3 审计**，不是表演层审计 | 降级为历史资料；**不要**当表演层现状依据 |
+| `live2d-tuning-plan.md` | 5.5 KB | 2026-08-28 基线 + 2026-09-06 自勘误 | **文档自己声明**"数值不再是当前代码行为" | 只作历史基线；调参以 SOP + 代码为准 |
+| `neuro-reference-review-2026-09.md` | 12.5 KB | 2026-09-02 + 09-06 落地注记 | 有"已落地/已撤回"注记；`naturalVAD` 表述已过时 | 读注记，逐条核代码 |
+| `neuro-upgrade-plan-2026-09.md` | 14.8 KB | 2026-09-02 + 09-03 勘误 | 有多条**已撤回**（振幅 +30%、过渡 360→220ms） | 同上，别当已实现 |
+| `motion-semantic-corpus.md` | 2.9 KB | 语料先行阶段 | 自述**"未接运行时"** | 别以为它在生产链上 |
+| `live2d-axis-visibility-calibration-2026-09-08.md` | 5.8 KB | 2026-09-08 | 未复核 | 需要时再读 |
+| `ELECTRON_PERFORMANCE_AUDIT.md` | 3.1 KB | 2026-08-13 | **结论已失效**：根因写 `electron/main.cjs:55 transparent: true`，而现码 `main.cjs:131-141` 已把 `transparent` 改成参数（默认 `false`，:139-140） | 过时；但"透明窗口 → GPU 软件回退"这个**机理**仍值得知道 |
+| `acceptance-motion-curve.ps1` | 2.1 KB | — | **仍可用**：对录屏算模型区帧间差曲线，参考值 AVG 5–6 / 峰值 15–20 / 永不归零（与 MinikoMew 基线同管线） | §9 验收的**唯一现成同口径仪器**，B 线改完请用它 |
+
+---
+
+## 4. 建议的七步法
+
+1. **先读真实转录，不要先读代码。** 数据源：
+   - `data/memory/memory.db` → `logs` 表（3180 行：user 1591 / assistant 1589；列含 `role, content, character_id, turn_id, history_uid, metadata_json`），这是**逐轮真值**；
+   - `logs/launches/<launch_id>/services/*.log`（bridge 为主；现有 62 个 launch 目录）。
+   从转录里**列出让你觉得"不像她/不对"的具体片段**，每条记 `turn + 现象 + 你的判断`。
+2. **从转录长出缺陷分类法**（不要从代码猜）。建议先建这几类，不够再加：
+   自称/人称错乱 · 语气与情绪不一致（文本说难过、表情开心）· 称呼用户的方式漂移 ·
+   宣称自己做不到/能做到（能力边界）· 重复上一轮说过的 · 长度失控 · 记忆引用错误（引用了不存在的事）·
+   对未记住的事硬答（**已知未解，见 §7.2**）。
+3. **冻结评测场景**：每类挑 3–5 个真实片段存成 fixture（输入 + 当时的全部输入块 + 当时的输出），
+   **连同输入一起冻结**，否则下次跑不出可比结果。
+4. **给每个场景写可判读 rubric**：不要写"像不像她"，要写可勾选的条目（如"没有出现第一人称错位"、"情绪词与
+   `emotion` 值方向一致"、"未声称拥有视觉/实时信息"）。rubric 是这一层唯一的"度量"。
+5. **建盲测 A/B 运行器**：同一输入跑改前/改后，**打乱顺序**后再给人看。若你先用 LLM-judge，
+   **必须先用人工标注标定它**（算它和你的一致率），并把一致率写进结论。
+6. **一次只动一层，跑 A/B，留转录对**。
+7. **有据才删**：删任何东西前扫全仓引用（`app/` + `scripts/` + `tests/` + `frontend/src/`），
+   并确认有回滚路径。
+
+---
+
+## 5. 已知的坑（直接复用，不要重踩）
+
+### 5.1 绝对不要热改 `cordis.patch.yml`【继承】
+用户被搞挂过两次界面（bridge-browser、ego-browser）。改配置要**干净重启**。
+
+重启：`soulctl.cmd`（实测存在于仓库根：`ai/soulctl.cmd`，另有 `soulctl.vbs` / `scripts/soulctl.cjs`）。
+**不要相信命令自报成功**，用四个证据验证【继承，本轮未复测】：
+5 个端口就绪（`config/services.json`：`:40` 19201 / `:47` 19202 / `:33` 19203 / `:21` 19205 / `:53` 19206；
+注意都是 `"dynamic_port": true` 且带 193xx/194xx 回退）、`http://127.0.0.1:19206/` 返回 200、
+新 launch 日志里 `Traceback`/`Background memory task failed` 计数为 0、
+**`__pycache__/*.pyc` 的 mtime 晚于对应 `.py`**（这条才算"活进程真的加载了新代码"）。
+
+### 5.2 跑 pytest 的坑：0o700 目录 + 残留 basetemp（【本轮实测】，**最容易浪费半天**）
+
+**现象**：`python -m pytest tests/` 在**受限（write-restricted）沙箱**里一开始就炸，
+`INTERNALERROR` 堆栈落在 `tests/conftest.py:40 → _redirect_compiled_memory_base → store.py:378 db_path.parent.mkdir()`，
+报 `PermissionError: [WinError 5]`，**一个用例都没收集到**。
+
+**根因（已定位）**：`tempfile.mkdtemp()` 建目录时用 `mode=0o700`。受限沙箱的 token 过不了由此产生的
+DACL —— **连创建它的进程自己都不能再访问那个目录**（`os.listdir` 同样 WinError 5）。
+而 `tests/conftest.py:15` 正是用 `tempfile.TemporaryDirectory(prefix="soullink-pytest-")`，
+所以 pytest 在 `pytest_configure` 阶段就死。pytest 自己的 `--basetemp` 也是 `Path.mkdir(mode=0o700)`，同样中招。
+**在危险全权（danger-full-access）模式下本问题不存在**（同日复测 `mkdtemp` → 一切正常）。
+
+**前人已经写过补丁，但它被埋在临时目录里**：
+`.tmp/audit_pytest_plugin.py`（48 行，根因分析与本段一致，同时兜 `tempfile.mkdtemp` 与 `pathlib.Path.mkdir`）。
+`.tmp/` 被 `ai/.gitignore:17` 忽略，**全仓没有任何文档引用它** —— 一次 `git clean` 就没了。
+**这是本项目"两轮之间丢知识"的活标本**：能用的东西存在过，但没进交接文档。
+→ **待你定夺**：把它从 `.tmp/` 提升到仓库内（如 `scripts/` 或 `tests/tools/`）并在本文登记。
+
+**逐字可用的两条命令**：
+
+```powershell
+# 危险全权 / 非沙箱：干净跑，这是本文基线的来源
+cd C:\Users\LENOVO\Desktop\c++\ai
+D:\conda\python.exe -m pytest tests/ -q -p no:cacheprovider --basetemp=.tmp/bt-clean
+# → 993 passed, 30 skipped, 7 warnings in 82.30s  (exit 0)
+
+# 受限沙箱：必须先挂 ACL 兜底插件，否则上面那条直接 INTERNALERROR
+$env:PYTHONPATH = "$PWD\.tmp"
+D:\conda\python.exe -m pytest tests/ -q -p audit_pytest_plugin -p no:cacheprovider --basetemp=.tmp/bt-sbx
+```
+
+**残留 basetemp 会毒化后续运行【本轮实测】**：受限模式下建出的 basetemp 目录事后**删不掉**
+（`Remove-Item -Recurse -Force` → 访问被拒绝）。已确认 `C:\Users\LENOVO\AppData\Local\Temp\pytest-of-LENOVO`
+处于这种状态且**连危险全权模式也删不掉**（属于别的 SID）。只要不带显式 `--basetemp`，
+pytest 就会去用它 → 每个用例 `ERROR at setup`（`PermissionError` 指向 `pytest-of-LENOVO`）。
+**结论：永远显式传一个新鲜的 `--basetemp=.tmp/bt-<名字>`。**
+顺带：`.tmp/` 下已经堆了 **70 个历史 `pytest-*` basetemp 目录**，谁接手谁顺手清一批。
+
+另：`-p no:cacheprovider` 会让 `pytest.ini` 的 `cache_dir` 变成未知选项，产生一条
+`PytestConfigWarning: Unknown config option: cache_dir`（只是 warning，不是错误）。
+
+### 5.3 最容易静默破坏人格层的一件事：测试污染活数据
+【继承】曾经有一套测试**删掉了活的编译记忆**（`data/memory/compiled/**`），而且有一条测试是靠**读活数据**才通过的。
+现在 `tests/conftest.py` 里有守卫：`:15` 建临时运行目录、`:17-26` 重定向
+`SOULLINK_TURN_TRACE_DB` / `MEMORY_DB_PATH` / `LLM_PROVIDERS_PATH`、
+**`:40/:43-57` 把 `memory_compiler._BASE_DIR` 与 `emotion_prototypes._CACHE_DIR` 一同钉进临时目录**
+（`:31-39` 的注释记着 2026-09-10 那次事故的完整经过：段文件被写成「（暂无）」）。
+
+**任何新测试只要会写 `data/`、`config/characters/*/pinned.md`、`config/avatar_profiles/*`、`.tmp/` 之外的东西，
+就必须先加同样的重定向守卫**，并留一条"哨兵"断言证明活文件没有被改（做法见记忆层审计 §8.3，`:389`）。
+
+【本轮实测】活数据现状：`config/characters/` 下只有 `alice/`、`jingyu/`、`monika/`，
+三份 `pinned.md` 全是 **0 字节**；`data/memory/compiled/alice/facts.md` 与 `monika/facts.md` 都只有 13 字节
+（即「（暂无）」），只有 `jingyu/` 有实际内容。**别把"空"当成"坏了"，先去桥上确认是不是本来就没写。**
+
+### 5.4 记忆层不是稳定 oracle
+【继承】检索的**证据闸门**会给出"是"，但**总分是否越过 0.24 分数线**才决定一条记忆是否注入。
+【本轮实测】这条分数线的代码位置是 `app/memory/store.py:1145`
+（`if score < 0.24 and not pinned:`，:1138-1149 的注释解释了 pinned 行豁免的原因）。
+分数受 `access_count`（熟悉度）影响 → 同一用例会在"通过/失败"之间摆动。
+【本轮实测】`access_count` 的写点确实只有三处：`:1194`（正常自增 `+1`）、
+`:1436-1454`（旧角色数据迁移，**是相加** `int(target)+int(row)`，见 `:1444`）、读点 `app/memory/retrieval.py:425`。
+**全仓没有重置路径** —— 但实测出现过 7→1 的重置，**写入者仍未定位**。
+结论：**别把记忆层的评测数字当成稳定常量**，也别用它给个案下"修好了"的断言。
+
+### 5.5 皮套能力边界（用户明确纠正过，必须遵守）
+皮套**没有骨骼**，动作空间在 PSD 分层时就锁死；关节弯折需要画师另画素材做参数切换，没画就不存在。
+所以**动作词表必须从实际模型参数清单（`.cdi3/model3.json`）逐条枚举**，
+禁止从人类动作直觉脑补；`config/avatar_profiles/shirone.json` 是当前主皮套的能力档案。
+腿基本不存在（胸像构图）。表演 = 面部（眉/眼型/口型/脸红/视线）+ 头（XYZ）+ 整体身体（倾斜/呼吸/成套转身素材）三者组合。
+
+### 5.6 前端测试：两个会让人得出错误结论的细节（【本轮实测】）
+
+1. **npm 脚本的清单不全，11 个用例在静默失效。** 盘上有 **30** 个角色区测试文件，
+   `test` + `pretest` 两个脚本合起来接了 **26** 个（2026-09-11 实现轮新接入了
+   `vocabulary-coverage.test.ts`）。以下 4 个**只在盘上、永不参与任何 npm 脚本**，
+   我逐个单独跑过，**全部通过**（合计 11 个用例）：
+
+   | 未接线的测试文件 | 单独跑 |
+   |---|---|
+   | `frontend/src/character/expression-speech-mute.test.ts` | 2 passed |
+   | `frontend/src/character/leak-arc.test.ts` | 4 passed |
+   | `frontend/src/character/native-motion-fade.test.ts` | 1 passed |
+   | `frontend/src/character/performance/ambient-handoff.test.ts` | 4 passed |
+
+   ⚠️ **`pretest`（`package.json:9`）很容易漏读**：`presentation-ingress.test.ts` 就在里面，
+   我第一轮只解析了 `scripts.test`，把它误判成第 5 个孤儿。**判断"某测试有没有被跑"要同时看两个脚本。**
+
+   → **待你定夺**：把这 4 个加进 `test` 脚本（一行改动）。这也解释了 §10 前端基线为什么是 46（`test`）而不是 30 个角色区文件的全部。
+2. **SOP §4（`performance-recipes-sop.md:117-119`）那句已经不准。** 它说
+   「`--test-isolation=none` 传多个文件**只会执行第一个文件**（2026-09 实测），别用它跑全量」。
+   【本轮实测·node v24.16.0】双文件单进程跑：`leak-arc`(4) + `lip-sync-controller`(1) = 报了 **tests 5 / pass 5**
+   —— 两个文件**都跑了**，那句在该版本上不成立。
+   但 SOP 给的做法本身没问题：受限终端下**逐文件独立进程**仍然是最稳的（`npm test` 的隔离语义），
+   §10 用的就是它。**"单进程多文件"能不能用，先自己跑一次再下结论**——这正是本层"文档不是证据"的又一例。
+
+### 5.7 分层框架（用户口述方向，代码现状**未验证**）
+L0 永动层（呼吸/眨眼/物理，本地常跑，不依赖 LLM）/ L1 状态机层（离散状态 + 连续插值）/
+L2 LLM 事件层（稀疏语义事件挂 TTS 句边界）。
+**不是**模仿真人主播的逐帧连续控制。连续感来自 L0 常跑 + L2 稀疏踩点，不是让 LLM 输出更多指令。
+（补充：真人主播是每帧连续决策的控制器；本项目是**离散 LLM 事件 + 自然状态机 + 程序动画**，
+不该也不能模仿那种连续性。MinikoMew 的歌回视频只作学习参考，不是模仿目标。）
+
+### 5.8 找引用**必须**用递归 ripgrep，不要用 PowerShell glob（⚠️ 这条是用一个假结论换来的）
+
+**踩过的坑**：用 `Select-String -Path app/*.py,app/**/*.py -Pattern X` 找引用，
+**Windows PowerShell 把 `**` 当作单层通配**，所以 `app/**/*.py` 只覆盖 `app/<一层>/…`，
+**两层深的 `app/runtime/steps/` 根本没进扫描范围**。残缺的集合 + 0 命中 = 看起来像"零调用者"。
+
+**代价（真实发生）**：据此写下"`classify_emotion` 在生产里零调用者、根本没接线"，
+**还盖了「【本轮实测】复核成立」的章**，被另一个对话抄进交接文档并写进"不要做什么/待决"清单 ——
+差一步就让下一个接手的人**有据删除一个生产里活着的模块**。详见 §7.1 的更正声明。
+
+**规矩**：
+1. 在 `app/` 下（以及任何多层目录里）找引用，**一律用本会话的 `grep` 工具（ripgrep）**，
+   或 `rg --hidden -t py "X" app/`；**不要**用 `Select-String -Path .../**/...`。
+2. "**零调用者 / 全仓无引用 / 日志命中 0 次**" 这类**否定性断言**最危险：它天生不可证伪，
+   最容易在扫描范围残缺时被"证实"。**下这类结论前先证明扫描范围是全的**（打印命中的文件清单，
+   或先用一个肯定存在的符号做阳性对照）。
+3. **别给结论盖"复核成立"的章，除非你能复述那一枪是怎么打的**（哪条命令、扫了哪些路径、为什么覆盖完整）。
+
+---
+
+## 6. 两端的接缝（行号均为【本轮实测】）
+
+### 6.1 A 语言人格
+
+| 接缝 | 位置 |
+|---|---|
+| prompt 装配 | `app/runtime/prompt_compiler.py:81 compile()`、`:101 _assemble()`、`:111 append_system()`、**`:134-136` persona 注入**（`persona.prompt_context`） |
+| 固定记忆 | `prompt_compiler.py:65 _load_pinned()` → `config/characters/{id}/pinned.md`（现仅 `alice`/`jingyu`/`monika`，且均为 0 字节） |
+| 固定记忆管理 API | `app/bridge/server.py:237-247`（初始化/读取）、`:356-373`（`GET /api/pinned` :362、`POST /api/pinned` :369）、启动挂载 `:803-805` |
+| 角色定义 | `config/characters/{id}/character.json`、`app/domain/character/persona.py`、`personality_profile.py`、`app/character/registry.py`【继承，未逐个复读】 |
+| 情绪/心情 | `app/domain/character/{emotion,mood}.py`、`app/runtime/steps/emotion_step.py`【继承】 |
+| 记忆注入 | `data/memory/compiled/{character}/{facts,longterm,today,week}.md` + `memory.md`（编译器 `app/memory/compiler.py`） |
+
+### 6.2 B 表演人格
+
+| 接缝 | 位置 |
+|---|---|
+| 确定性 harness | `frontend/src/character/performance-pipeline-harness.ts`：`PROFILE_NAME = 'shirone'`（**:39**）、固定种子 `SCENARIO_STYLE_SEED = 20260903`（**:44**）、`loadShippedPreset()`（:82）、`runScenario()`（:91） |
+| 场景与不变量 | `frontend/src/character/performance-scenarios.test.ts`（18,052 B）；阈值标定工具 `scripts/scenario-metrics.mjs` |
+| 能力边界 | `frontend/src/character/AvatarCapabilityProfile.ts` + `config/avatar_profiles/shirone.json`（另有 5 个皮套档案） |
+| 既有单测 | 角色区盘上 **29** 个，其中 **24** 个接入清单（缺的 5 个见 §5.6） |
+| **防镜像漂移（硬规则）** | `docs/performance-recipes-sop.md:198-211`：harness 的每帧接线是**手工镜像** `controllers.ts` 的动画帧循环（SOP 写作"≈1090-1303"；实测 Step 锚点为 `:1158` Step1 / `:1267` Step2 / `:1281` Step3 / `:1296` Step4 / `:1354` Step5，`onActivityChange` 在 `:671`）。**改任一侧必须在同一次 commit 里对照另一侧**，共享逻辑一律抽成生产模块两边 import（如 `performance/activity-entries.ts` 的 `enterThinking`），**禁止复制**。已知真实案例：`releaseState` 只收裸 turnId，harness 曾传带前缀的 owner 导致"转换释放状态动作"静默空转——**场景照绿，行为已偏离生产** |
+
+### 6.3 两端之间的桥（容易被忽略的一条）
+`leak` 字段链路：LLM 输出 → `response_interpreter` 提取 → `live2d_step`/emitter 透传 →
+前端 `runtime:character.intent` → `LeakArcScheduler` 定时弧（`performance-recipes-sop.md:190-196`）。
+**`turn.failed`/`cancelled` 必须取消未触发的弧**，否则打断后闪过期表情脸——审查抓出过。
+
+---
+
+## 7. 两条已经诊断完、结论明确的事（别重复查）
+
+> 原始证据在 `docs/memory-personality-audit-2026-09-10.md`：§17.1（`:1303`，含更正记录 `:1305`）、
+> §17.2（`:1331`）、§17.3（`:1339`）。**注意 §17.1 是这一轮被更正的**（见下），引用前读它的更正记录。
+
+### 7.1 情绪二次意见：**接线在，但第三档从未进入**（⚠️ 本条已更正，勿用旧结论）
+
+> **更正声明（2026-09-11 深夜，由写 §7.1 原文的那一轮自己改）**：本节此前写"生产里根本没接线、
+> `classify_emotion` 零调用者、复核成立" —— **那是错的**。请勿据此删除任何东西。
+> **错因**：用 `Select-String -Path app/**/*.py` 扫引用 —— **PowerShell 把 `**` 当单层通配**，
+> 漏掉了两层深的 `app/runtime/steps/`。
+> **通用教训（已进 §5 的坑清单）：`app/` 下找引用请用递归 grep（ripgrep），不要用 PowerShell glob。**
+
+**事实（ripgrep 复核）**：
+- 线**在**：`app/runtime/steps/emotion_step.py:172`（导入）→ `:174`（`classify_emotion(text)`），
+  定位是"关键词判 neutral 时的召回增强器"。
+- 但**第三档从未进入**：三档解析 = LLM segments（`:141-143`，有 segments 即 return）→
+  上游情绪（`:144-146`，非 neutral 即 return）→ 关键词+原型（`:158` 关键词扫描、`:170` 起才进档 3、
+  `:174` 调原型）。
+  `prototypes.py:28` 的 logger `memory.prototypes` 被 `bridge/server.py:312-315` **特意调到 INFO**
+  （注释写明就是为了让 prototype votes 可见），且 `classify()` **连 abstain 分支都会打日志**
+  （`prototypes.py:172-173` abstain、`:176-177` 采纳）——**全量日志 0 次** ⇒ `classify()` 从未被调用
+  ⇒ 在生产里**档 1/2 一直供得上**，第三档是死的（不是没接线，是走不到）。
+- ⚠️ **本段行号是"补观测"之后的值。** 那次未提交改动（`git diff --stat` = **23 insertions**：
+  文件头 +7、档 3 前 +11、调用后 +5）把旧号整体推后，旧→新对照：
+  `if ctx.segments:` :134→**:141**、`ctx.emotion != "neutral"` :137→**:144**、
+  `_detect_emotion(text)` :151→**:158**、`classify_emotion` 调用 :156→**:174**。
+  **旧稿与上一轮审计报告引用的都是旧号**；commit 之后请以 `rg -n classify_emotion app/` 为准。
+- 新增的三个观测点：档 3 进入 `emotion_step.py:166-169`（`Emotion tier-3 fallback: …`）、
+  二次意见采纳 `:177-180`（`Emotion second opinion: …`）、异常 `:181-183`。
+- **两个文件别搞混**（我第一遍就读错了）：logger `memory.prototypes` 在
+  **`app/memory/prototypes.py`**（`PrototypeClassifier` 实现在此，186 行）；
+  而 `classify_emotion` 是 **`app/memory/emotion_prototypes.py:34`** 的薄包装（54 行，**自身无日志**，
+  所以"它没打日志"永远不能证明"它没被调用"）。
+
+**实验（裁定留还是删）**：LLM 当裁判，抽 150 条真实 assistant 回复（120 条有标）：
+- 关键词表 `_detect_emotion` 与裁判一致 **32%**（≈碰运气）；
+- 原型分类器**两道闸（cos≥0.60 且领先第二名≥0.05）在 1547 条真实回复里过 16 条 = 1.0%**，
+  这 16 条标签**看起来全对**（`'又熬夜啦？注意身体，bug 明天再战'`→caring、`'呜哇…眼泪啪嗒啪嗒掉下来了'`→sad）。
+→ **决定：保留，并补观测**（不删）。已加两条 INFO：第三档进入时一条、二次意见投票时一条。
+（`emotion_step.py` 此前**连 logger 都没有**；新 logger 故意命名为 `memory.emotion_step`，
+因为 bridge 只路由 `bridge*`/`memory*`。）
+> ⚠️ 该命名**理由**基于 §7.1b 的旧结论 —— 见 §7.1b 的更正：root 已被路由到 INFO，
+> 所以命名成什么都能看见。**命名不必改**（改了也无害），只是别再拿这条当理由。
+
+### 7.1b 日志路由：**缺口已不存在**（⚠️ 本条已更正，勿据此动手）
+
+> **更正（2026-09-12，实现轮实测）**：本节此前写"只把 `bridge*`/`memory*` 接到 INFO、
+> 运行时主链路在生产日志里缺失" —— **那是修复前的状态**。与 §7.1 同一个坑：
+> 读到了描述旧行为的注释，没往下读实现。
+
+**现状（读码 + 全仓扫描验证）**：
+- `bridge/server.py:331-339` **把 root 设成 INFO 并挂上同一个 handler**
+  （`logging.getLogger().setLevel(logging.INFO)` + `addHandler(_ch)`），
+  注释就写在这儿：*"Routing at the ROOT (rather than enumerating project logger names) means a
+  new module cannot silently go dark again."* 第三方噪声在那段里被显式逐个静音（`:333-339` 的 `_noisy`）。
+- 子 logger 都是 NOTSET，**继承 root 的 INFO**，所以 `app.runtime.*`、自命名 logger 全部可见。
+- 【全仓实测】扫 `app/**/*.py` 的 `setLevel|propagate|disable|basicConfig`：
+  **唯一**动日志级别的就是 `bridge/server.py` 那段，外加 `app/core/config.py:49-51` 给 uvicorn 的 dictConfig。
+  **没有任何项目模块把自己弄暗** —— 所以 `runtime.presentation`、`decision_step` 这些名字不在任何白名单里也没关系。
+- 反证：上一轮审计文档 §18.2 曾由它推出"主链路不可观测"，**该结论已在同一份文档 §18.4 被自己收回**。
+  本节就是那个被收回的结论的二次传播。
+
+**已加防退化锁**（`tests/test_logging_visibility.py`，3 例）：
+root 必须路由在 INFO；**任何项目模块把级别抬到 INFO 以上、或 `propagate = False`（除 bridge 自己）→ 测试变红**；
+深层 logger 的有效级别必须 ≤ INFO。**该锁已负向验证**：注入 `_l.setLevel(_l.WARNING)` 与 `setLevel(40)` 两种形式都能抓到
+（第一版正则只认 `logging.WARNING` 字面量，被别名探针绕过 —— 已修）。
+
+**剩下的不是代码问题**：`emotion_step` 的新 logger 命名为 `memory.emotion_step` 已无必要（root 已路由），
+但改名字或不动都无害；**别再为"补日志路由"立项**。
+
+### 7.2 仲裁：在跑，但此前完全不可观测（上一轮已补日志）
+`app/memory/extractor.py:608` 导入、`:610` 调用 `arbitrate_new_facts`，但它的 stats
+（`pairs/proposed/confirmed/rejected`）**从来没被打进日志** —— 全量日志 "arbitrat*" 命中 **0 次**，
+所以"退休 0 次"无法区分"没有候选对 / 没提议 / 全被否决"。
+上一轮已在 `extractor.py` 加了每次抽取周期一条 INFO。→ 下一轮抽取之后先**攒几天真实数据**，再判它有没有用。
+
+### 7.3 口是心非（leak）通道：被两层吃掉，其中一层是**刻意设计**（2026-09-12 实测）
+
+**实测（257 轮 completed，`scripts/personality_report.py` + 逐轮读文本）**：
+- 台词含否认式吐槽的轮次 **70**，其中 `leak` 为 None 的 **61（87%）**；
+- 最终 emotion 是复合 `surface>truth` 的轮次 **0（0.0%）**——而 prompt 为此花了**一条规则 + 一条专属 bullet + 四个示例里的两个**；
+- `tsundere_leak_derived` 警告 **25** 轮，但真正产生 leak 的只有 **13** 轮（警告名夸大：`response_interpreter.py:85-90`
+  在 `candidate_index is not None` 时就报警，哪怕后面根本没有正向段落可推导）。
+
+**根因一（已修）**：`response_validator.py` 把 `pout>happy` 当成未知情绪 → 在 interpreter 拆分之前就改写成 `neutral`。
+现已加 `_emotion_supported()`：复合形式是**受支持的协议形式**，两半都必须真实存在。
+
+**根因二（已修）**：`response_interpreter.py` 只取 `from_llm_segment` 返回的 `.emotion` 写回段落，
+**把 leak 那一半丢了**。现已把 `parsed_intent.leak` 写回 `cleaned["leak"]`；
+同时修正 `emotion_not_supported` 的误报（原本把「复合被正确拆分」当成"不支持"）。
+
+**没修、也不该由我修的那一层（刻意设计）**：`response_interpreter.py:83` 对任何
+**标记词 + neutral/pout/angry** 的段落 `segment["leak"] = ""`，再由**后续正向段落**重新推导
+（2026-09-05 的"root cure"，理由写在 `:51-54`：模型标签不可信）。
+⇒ **所以本次修复只在不带标记词的复合情绪上生效**；最像口是心非的那些轮次，仍然是本地推导说了算。
+这一条已锁成**特征测试**（`TestCompoundEmotionPath`），不是 bug、是决策——要改先读那段 docstring。
+
+**重要边界（别过度解读这次修复）**：`_derive_tsundere_surface_and_leak` 的 docstring 记载，
+上一轮**试过三种 prompt 形状**，结论是**这个模型根本不自发上报 leak**；257 轮 0 次复合与之吻合。
+**所以这是一次"修好一条潜在通道"，不是"让 leak 开始触发"** —— 真正让 `LeakArcScheduler`
+（2026-09-05 建的双情绪泄露弧机制）跑起来，仍然要靠 prompt 让模型配合，而**那属于改"声音"，必须走冻结输入 + 盲测 A/B**。
+
+**纯人判部分（rubric 已写清，不是测量）**：我按"台词出现否认式吐槽但无复合情绪/leak"这条 rubric 读了 40 轮，
+其中约 7 轮我判为明显口是心非却 `leak=None`（例：`turn_aee5553245ee42aa`「你是真记不住还是故意的」→ neutral；
+`turn_9c589312f2eb46c2`「这么晚还不睡，是想让我陪你熬夜吗……早点休息啦，笨蛋」→ pout 无 leak）。
+**判读者 = 我，标准 = 上面那条 rubric，样本 = 最近 40 条 completed（且该窗口以重复测试提示词为主，不代表自然对话）。**
+
+### 7.4 顺带量到的风格事实（可判读，不下"好不好"的结论）
+- 回复长度中位 **53 字**、p90 101 字；**只有 6.2%（16/257）超过 120 字** ⇒ prompt 规则 2（"1-2 句"）**基本被遵守**
+  （我先前凭 3 个视觉轮次说"普遍超长"，**是错的**，已在总体数据上修正）；
+- **24.1%（62/257）的回复以「哼，/又/哈？/欸/这还用问」之类开口** ⇒ 「先吐槽被问」是个高频开场形态。
+  是"她的声音"还是"口头禅僵化"**只能由人判**，我给数不给判；
+- 完全相同回复 **0 组**（没有逐字复读）；「本鲸鱼」15 轮、「白米饭」16 轮（内容重复主要来自用户重复提问）。
+
+---
+
+## 8. 不要做什么
+
+1. **不要一次改多层**（见 §1）。
+2. **不要把 LLM-judge 的分数当真值** —— 除非先用人工标注验证过它的一致率，并把一致率写进结论。
+3. **不要从人类动作直觉脑补动作词表**（皮套无骨骼，见 §5.5）。
+4. **不要照抄记忆层的"召回率"式指标** —— 这一层没有那个真值（见 §1）。
+5. **不要在没读转录的情况下先改 prompt** —— 你会优化一个不存在的问题。
+6. **不要相信那 9 份表演文档的现状描述** —— 先核代码/转录（§3.2 已标出 3 份过时的）。
+7. **不要因为 pytest 在受限沙箱里炸就去改 `tests/conftest.py`** —— 那是环境问题，且 conftest 的守卫在保护活数据（见 §5.2 / §5.3）。
+8. **不要把 §5.2 的沙箱现象当成"测试坏了"** —— 同一份代码在危险全权模式下 993 passed / 0 failed。
+
+---
+
+## 9. 验收模板（每条改动一行，写进本文件末尾的续表）
+
+**口径铁律**：任何"分数"都必须写明**谁、按什么 rubric、在什么输入下**打的。写不出来的，不算验收。
+
+| 日期 | 层（A/B） | 改了什么（file:line） | 冻结输入 | 判读方式（人/rubric/标定过的judge） | 结论 | 回滚路径 |
+|---|---|---|---|---|---|---|
+| | | | | | | |
+| | | | | | | |
+| | | | | | | |
+
+B 线另有一条**客观**通道（不需要人判读）：
+`pwsh -File docs/acceptance-motion-curve.ps1 -VideoPath <改前.mp4>` → 输出每 10 s 的 AVG/MAX 帧间差表，
+参考值 **AVG 5–6 / 峰值 15–20 / 永不归零**；改后再录一份 **同机同窗口同分辨率** 的 after.mp4，两表并排。
+这只能证"运动量没崩"，**证不了"像不像她"** —— 后者仍然只能靠人。
+
+---
+
+## 10. 交付给下一个对话的最短路径（含【本轮实测】基线）
+
+1. 读 §3.1 的清单（至少 `memory-personality-audit-2026-09-10.md` + `performance-recipes-sop.md`）。
+2. **跑基线确认环境健康**（两条都跑，先解决 §5.2 的 basetemp 问题）：
+   ```powershell
+   cd C:\Users\LENOVO\Desktop\c++\ai
+   D:\conda\python.exe -m pytest tests/ -q -p no:cacheprovider --basetemp=.tmp/bt-clean
+   # 2026-09-11 实测：993 passed, 30 skipped, 0 failed, 82.30s
+   ```
+   ```powershell
+   cd frontend
+   $list = ((Get-Content package.json -Raw | ConvertFrom-Json).scripts.test `
+     -replace '^node --test --experimental-strip-types ','').Split(' ')
+   $fail=@(); foreach ($f in $list) { node --experimental-strip-types $f *> $null
+     if ($LASTEXITCODE -ne 0) { $fail += $f } }
+   "total=$($list.Count) fail=$($fail.Count)"; $fail
+   # 2026-09-11 实测：test 脚本 total=46 fail=0（6 秒）
+   # ⚠️ 只解析 scripts.test 会漏掉 scripts.pretest（:9）——它另外跑 2 个文件，
+   #    其中就有 src/character/performance/presentation-ingress.test.ts。
+   #    两个脚本合起来才是真实清单：**total=48 fail=0**。我第一轮就漏读了 pretest。
+   ```
+   受限沙箱下 pytest 那条会 INTERNALERROR：加 `$env:PYTHONPATH="$PWD\.tmp"` 与 `-p audit_pytest_plugin`（§5.2）。
+   若只得到 `992 passed / 1 failed`，且失败的是
+   `tests/test_lifecycle_control.py::test_stalled_client_does_not_block_following_control_request`
+   （堆栈落在 `multiprocessing/connection.py:742`），那是**沙箱拒 named pipe**，不是回归。
+3. **先读现成的结构化 trace，不要先翻转录**：`python scripts/personality_report.py`
+   （§10.2）。`data/runtime/turns.db` 早就在按轮记录全链路（上一轮审计 §18.4），
+   `data/memory/memory.db` 的 `logs` 表（3180 行）是补充。**量的分母已经在那儿了。**
+4. 挑**一类**缺陷，冻结 3–5 个场景，写 rubric，做第一次盲测 A/B。
+5. 把结果按 §9 的表记下来，一次只推一类。
+
+**别追求"全做完"。** 记忆层那一轮的教训是：**先量基线，再动手，改完同口径复测**；
+而人格层连"口径"都还不存在 —— 所以第 3、4 步本身就是最大的产出。
+
+### 10.1 待定夺（2026-09-11 复核后仍开放的三件事）
+
+| # | 事项 | 现状证据 | 选项 |
+|---|---|---|---|
+| 1 | **4 个**表演测试文件未接入任何 npm 脚本（11 个用例静默失效） | 盘上 30 个角色区测试，接入 26 个；未接入的 4 个单独跑全绿：`expression-speech-mute`(2) `leak-arc`(4) `native-motion-fade`(1) `ambient-handoff`(4)。**注意 `pretest` 也要算进去**（`presentation-ingress` 就在里面，我第一轮漏读过，§5.6.1） | 加进脚本（一行）／或明确判它们已废弃并删除 |
+| 2 | 沙箱 pytest 兜底插件埋在 gitignore 的 `.tmp/` 里 | `.tmp/audit_pytest_plugin.py`，全仓无引用，`ai/.gitignore:17` 忽略（§5.2） | 提升到 `scripts/` 或 `tests/tools/` 并在本文登记／或删掉不再需要 |
+| 3 | `PERFORMANCE_AUDIT.md` 过时且被误当表演层审计（端口 9528 vs 现 19206） | §3.2 对账表 | 加过时横幅／或从必读清单移除 |
+
+（原第 4 项「SOP §4 关于 `--test-isolation=none` 的说法」已实测推翻，记录在 §5.6.2，不再需要定夺。）
+
+### 10.3 示例数值是**被复制的真锚点**：冻结输入 A/B + 一条已落地的修复
+
+**假设（静态计数得出）**：`_output_protocol` 的四个示例里，`energy` 全是 `0.5`、`attention` 全是 `"user"`；
+`attention` 在整个协议里出现 7 次、**7 次都在示例里、零条规则**；`intensity` 反而有一条专门的档位规则。
+实测集中度与之吻合：attention 500/500、energy 76%、intensity 64% **⇒ 模型锚在示例字面量上，而不是散文规则上。**
+
+**实验（`.tmp/ab-example-energy.py`，冻结输入 A/B）**：
+- 输入 = **10 条真实用户消息**（从 `turns.db` 取，非视觉轮，冻结进 `.tmp/ab-frozen-inputs.json`，两臂同一份）；
+- **唯一变量** = 四个示例里的 `energy` 数值（改成与各自情境相符的值）；`intensity`/`attention` **作对照，一字未动**；
+- 两臂交错调用同一个 provider（`tokenrhythm/ deepseek-flash`，temperature 0.5），共 20 次调用、0 失败；
+- 脚本自带**"只改了 energy"的机械校验**（把所有 `"energy":<num>` 抹平后比较全文）。
+
+| 臂 | 段数 | energy 恰为 0.5 | 不同取值数 | 范围 | mean |
+|---|---|---|---|---|---|
+| A（现状） | 16 | **62%** | 3 | 0.40–0.60 | 0.49 |
+| B（只改示例数值） | 17 | **29%** | **6** | 0.35–0.70 | 0.51 |
+
+对照字段：intensity 62% vs 65%、attention 16/16 vs 17/17 全为 `user` ⇒ **只散开了方差、没搬动均值**，且能归因到那一处改动。
+
+**已落地**：`prompt_compiler.py` 第 10 条示例的 `energy` 改成 `0.7 / 0.35 / 0.4 / 0.65`（示例里现为 5 个不同取值），
+`intensity` 与 `attention` 保持原样，并把上面的证据写进代码注释（"模型锚示例字面量，KEEP THESE VALUES DISTINCT"）。
+**锁**：`tests/test_personality_vocabulary.py::TestExampleValuesAreTheRealAnchor`
+——示例 energy 若被压回常量 → 测试红；同时把"attention 仍全为 user"锁成**特征**（未处理，需单独 A/B + 一个"attention 到底该表达什么"的决定）。
+
+**一个反直觉的副产物（重要）**：两臂都产出了复合情绪 `pout>happy`（A **6/16**、B **5/17** 段），
+**而生产 257 轮是 0 次** ⇒ 强烈暗示**生产里模型本来就在发复合情绪，只是被 §7.3 修掉的 validator 缺陷吃成了 `neutral`**。
+（本实验的系统提示只有 persona + 协议，没有生产的内存/历史块，所以不能直接外推。）
+**验证办法**：重启后看 trace 里的 `emotion_coerced` 计数与新出现的复合 `emotion`。
+
+**这次实验的诚实边界**：n=10×2 是**试点**不是定论；只测了 `energy` 一个字段；文本质量**由人判**——
+两臂原文逐条存在 `.tmp/ab-raw.json`（也摘在 `.tmp/ab-result.md`），**脚本不判"像不像她"**。
+
+### 10.2 本轮（2026-09-11 实现轮）新增的仪器与锁 —— 以及它第一次量出的东西
+
+**新增（都已接入并全绿）**
+
+| 产物 | 作用 | 落点 |
+|---|---|---|
+| `scripts/personality_report.py` | 把 `turns.db` 的按轮 trace 聚合成仪表盘：情绪分布/从未出现的情绪、leak 命中率、behavior 覆盖、**情绪来源（模型 vs 正则兜底）**、contextTags 分层（白名单/后端注入/惰性）、energy·intensity 直方图、分段数、warnings | 只读；`--json` 可机读（`build_payload()` 有测试） |
+| `tests/test_personality_vocabulary.py`（15 用例） | tag 词表单一真值 + 越界计数 + 后端系统 tag 不被误报为模型输出 + 每个模型 `prompt_emotions` 必须存在于 `EMOTIONS` + **静默降级计数**（emotion/behavior/attention）+ **报告脚本自身的口径测试** | 后端 |
+| `tests/test_logging_visibility.py`（3 用例） | root 必须路由在 INFO；项目模块不得自我静音（抬级别 / `propagate=False`）；深层 logger 有效级别 ≤ INFO | 后端，**已负向验证** |
+| `frontend/src/character/vocabulary-coverage.test.ts`（3 用例） | 每模型「能发就能渲染」：合并后的脸表 ⊇ `prompt_emotions`；posture/beats/idleTint 覆盖**只许缩不许涨** | 前端，已进 `package.json`，**已负向验证** |
+| `CONTEXT_TAGS` / `SYSTEM_CONTEXT_TAGS`（`character_intent.py`） | tag 词表的单一真值；prompt 由它渲染（**逐字节一致，零行为改变**） | 后端 |
+| `context_tags_unrecognized:<n>`（`response_interpreter.py`） | 把"模型发了 89 个没用的 tag"从不可见变成可查；**每轮聚合成一条**（飞行记录只留前 20 条 warning） | 后端 → trace |
+| `emotion_coerced:<n>` / `behavior_coerced:<n>`（`response_validator.py` + `decision_step.py`） | validator 会把未知情绪→neutral、未知或 `idle` 行为→`speak` **且一声不响**；trace 只记结果，所以此前无法区分"模型没发"和"发了被丢掉" | 后端 → trace |
+| `attention_coerced:<n>`（`response_interpreter.py`） | `attention` 是唯一没被 validator 动的字段，仍在原样可见；实测 500/500 全是 `user` —— 这个计数是唯一能区分"模型永远说 user"和"模型的选择被丢了"的手段 | 后端 → trace |
+
+**负向验证（这类守卫必须做，否则是假绿）**：给 `live2d_models.json` 注入 `blushing`
+→ 前端锁报 `shirone: no face for blushing` + 三条 `undeclared gap`；
+注入错字 `blushng` → 后端锁报"not in EMOTIONS and would be dropped silently"；还原即绿。
+**这个过程当场抓出我自己的一个真洞**：`Array.filter(probe)` 里探针返回 `[]` 也是 truthy，
+导致 posture/beats 两行**永远不会报缺口**（vacuous green）—— 已修成返回布尔值。
+
+**它第一次量出来的真实数字（500 轮，2026-08-23 → 09-11）**
+
+| 结论 | 数字 | 含义 |
+|---|---|---|
+| 情绪高度塌缩 | neutral **53.6%**；playful 16.2% / pout 11.8% / happy 8.4% = 前四名占 **90%**；**`love` 从未出现**（11 个 prompt 情绪只活了 10 个） | 精心写的 11 情绪分类法在实践中退化成 4 个 |
+| **energy 被钉死** | **381/500 = 76% 恰好 0.5**；0.2-0.3 只有 9 轮、0.8-0.9 只有 5 轮 | prompt 明写"先选档位、不要每轮同一数值"，模型没照做；而 energy 直接驱动动作概率与表情强度 ⇒ **她的活力被钉在中间档** |
+| intensity 同样 | 319/500 = 64% 恰好 0.5 | 同上 |
+| **attention 是常量** | `attention` = `user` 在 **500/500** 轮 | 六个 LLM 输出字段里，`attention` 从未变过 —— 视线/注意力这个维度在生产里等于没有 |
+| behavior 从不被静默降级 | behavior 为空的轮次 **0/500** | 所以「behavior/attention 静默 coerce」是**理论路径，实测不触发** → 我**没有**为它加计数（有据才加）。真正需要计数的是 tag（见下） |
+| 情绪有 10.6% 是正则猜的 | 53 轮走 `response_validator` 兜底，其中 **39 轮落到 neutral** | 这 53 轮的 emotion/behavior 由关键词表决定，不是模型 |
+| 口是心非很少 | leak 命中 **13/500 = 2.6%**（另有后端自行推导 25 轮） | prompt 在这上面花了很多字，实际极少触发 |
+| **contextTags 86% 是死重** | 97 个不同 tag、356 次命中，白名单内只有 **49 次（13.8%）**；后端注入 182 次；**惰性 125 次、89 个不同**，含中文（`深夜`/`傲娇`/`关怀`…）——而 prompt 明写"非白名单（含中文）会被忽略" | **模型不遵守这条指令**；这 89 个 tag 对表演零影响，且此前无人计数 |
+| behavior | 13 个里只用了 10 个；`idle`/`listen`/`think` 从未被选 | |
+
+**我上一轮的结论也要修正**：我在报告里说过"这一层的行为从来没被记录下来"——**错的**。
+`turn_recorder.py:214-320`（`_project`，schemaVersion 3）一直在写全链路 trace，
+上一轮审计文档 §18.4 早就写明了。**缺的不是记录，是读记录的人**——本轮补上了。
+（同一轮我还差点报两个不存在的缺口：shirone 的"情绪没脸"和"Design_genius_White 脸表为空"，
+都被实测否定：前者差集为空，后者是 `controllers.ts:346-347` 的合并顺序把空 profile 变成了无害的 override。）
+
+---
+
+## 附：本文件的续表（§9 用）
+
+| 日期 | 层 | 改动 | 冻结输入 | 判读 | 结论 | 回滚 |
+|---|---|---|---|---|---|---|
+| 2026-09-11 | — | 复核与勘误，未改动任何代码/配置/prompt | — | 证据分级见文首 | 修正了旧稿的模块数（30/16 → 实测值）、种子行号（:42 → :44）、pytest 可跑性、基线数字与 3 份过时文档标注 | `git checkout -- docs/personality-layer-handoff.md`（本文件当前 untracked） |
+| 2026-09-11 深夜（实现轮 1） | 观测层 | ① 新增 `scripts/personality_report.py`；② `character_intent.py` 加 `CONTEXT_TAGS`/`SYSTEM_CONTEXT_TAGS`，`prompt_compiler.py:275` 改为由常量渲染；③ `response_interpreter.py` 加 `context_tags_unrecognized:<n>` 警告；④ 新增后端测试 9 例 + 前端覆盖锁 3 例（并入 `package.json`） | 500 轮真实 trace（只读） | **pytest 1002 passed/30 skipped/0 failed**（改前 993）、**前端 48 文件 0 失败**；prompt 渲染**逐字节一致**（有断言） | 观测层改动**不改变她的行为**（唯一新增是 trace 里的 warning，emitter 只读 `tts.failed:`）；这是后续任何人格改动的"改前基线" | 删 `scripts/personality_report.py`、`tests/test_personality_vocabulary.py`、`frontend/src/character/vocabulary-coverage.test.ts`；其余用 git 还原 |
+| 2026-09-12 00:5x（实现轮 3） | **行为（一处）** | 修口是心非通道两层破坏：① `response_validator.py` 加 `_emotion_supported()` 接受复合 `surface>truth`；② `response_interpreter.py` 把 `parsed_intent.leak` 写回段落 + 修 `emotion_not_supported` 误报；③ 新增 `TestCompoundEmotionPath` 6 例（含**刻意设计**的特征测试）；④ 逐轮读 40 轮真实文本 + 257 轮客观指标（长度/开场/leak 漏失） | 257 轮真实 trace + 40 轮文本（只读） | **pytest 1017 passed/30 skipped/0 failed**；复合情绪从 `pout>happy`→`neutral` 变为 `emotion=pout, leak=happy`（前后对照已跑）；边界（半边非法/窄调色板）仍被拒并计数 | **这是本轮唯一改变可见行为的改动**：但模型当前不自发上报复合情绪（上一轮三prompt形状实测 + 257 轮 0 次），所以**不重启就无任何变化**；重启后仍需 A/B 才谈得上验收 | `git checkout -- app/runtime/response_validator.py app/runtime/response_interpreter.py` + 删 `TestCompoundEmotionPath` |
+| 2026-09-12 00:3x（实现轮 2） | 观测层 / 守卫 | ① `response_validator.py` 计 `emotion_coerced`/`behavior_coerced`（新增 `ValidatedResponse.warnings`，`decision_step.py` 汇入 `ctx.warnings`）；② `response_interpreter.py` 计 `attention_coerced`；③ 新增 `tests/test_logging_visibility.py` 防日志退化锁；④ 修 `personality_report.py` 的 `--json` 载荷（改名后残留旧 key，已抽成 `build_payload()` 并补测） | 同上 | **pytest 1010 passed/30 skipped/0 failed**、前端 48 文件 0 失败、`tsc --noEmit` exit 0；**三条守卫全部负向验证**（注入即红、还原即绿） | 负向验证当场抓出我自己的 vacuous-green 洞（`Array.filter(probe)` 返回 `[]` 也 truthy）；另更正 §7.1b：日志路由缺口**不存在**，别再立项 | 删两个新测试文件即可；`response_validator.py`/`response_interpreter.py`/`decision_step.py` 用 git 还原 |
+| 2026-09-12 01:xx（实现轮 4） | **行为（一处）+ 测试** | ① 落地 §10.3 的 A/B 结论：`prompt_compiler.py` 第 10 条示例的 `energy` 改为 5 个不同取值（intensity/attention 一字未动）；② 新增 `TestExampleValuesAreTheRealAnchor` 2 例（防压平 + attention 特征）；③ 把 4 个孤儿测试接进 `package.json` | 10 条真实用户消息冻结两臂（`.tmp/ab-frozen-inputs.json`）+ 20 次真实 LLM 调用 | 机器可判：energy 恰为 0.5 从 **62%→29%**、不同取值 3→6、mean 0.49→0.51；对照 intensity 62%→65%、attention 17/17 全 user；**pytest 1019 passed/30 skipped/0 failed**、前端 **52 文件 0 失败** | 试点 n=10×2，文本好坏**未由人判**；这是"改声音"，重启后需你自己听/读再定去留 | `git checkout -- app/runtime/prompt_compiler.py frontend/package.json` + 删该测试类 |

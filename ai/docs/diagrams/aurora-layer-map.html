@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Aurora 运行时架构 — 三把刀归位图</title>
+<style>
+  html,body{margin:0;padding:0;background:#ffffff;}
+  svg{display:block;}
+</style>
+</head>
+<body>
+<svg width="1560" height="1050" viewBox="0 0 1560 1050"
+     xmlns="http://www.w3.org/2000/svg"
+     font-family="Microsoft YaHei, Segoe UI, system-ui, sans-serif">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#334155"/>
+    </marker>
+    <marker id="arP" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arC" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0891b2"/>
+    </marker>
+  </defs>
+
+  <rect width="1560" height="1050" fill="#ffffff"/>
+
+  <!-- header -->
+  <text x="100" y="66" font-size="24" font-weight="700" fill="#0f172a">Aurora 运行时架构 — 三把刀归位图</text>
+  <text x="100" y="94" font-size="13" fill="#64748b">人格层 / 记忆层 / 导演层 / Live2D 层 不是同一套坐标系的兄弟 —— 它们住在不同的楼里。</text>
+
+  <!-- ============ 轴① bands ============ -->
+  <!-- 1 生命周期层 -->
+  <rect x="100" y="120" width="740" height="66" rx="10" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="116" y="146" font-size="15" font-weight="700" fill="#0f172a">生命周期层</text>
+  <text x="116" y="167" font-size="12" fill="#475569">soulctl.cjs · app/lifecycle/ ｜ 只管进程、端口、就绪/关闭，不碰角色决策</text>
+
+  <!-- 2 Runtime 层 -->
+  <rect x="100" y="206" width="740" height="248" rx="10" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="116" y="231" font-size="15" font-weight="700" fill="#0f172a">Runtime 层</text>
+  <text x="212" y="231" font-size="12" fill="#475569">app/runtime/ ｜ 一次回合的语义、记忆、工具、语音、表现意图</text>
+
+  <!-- 人格层 -->
+  <rect x="116" y="248" width="320" height="86" rx="8" fill="#fef3c7" stroke="#f59e0b"/>
+  <text x="130" y="272" font-size="14" font-weight="700" fill="#78350f">人格层</text>
+  <text x="130" y="292" font-size="11.5" fill="#78350f" font-family="Consolas, monospace">personality_profile.py · persona.py</text>
+  <text x="130" y="310" font-size="11.5" fill="#92400e">角色长期定义：价值观 / 语气 / 边界</text>
+  <rect x="386" y="256" width="38" height="20" rx="10" fill="#f59e0b"/>
+  <text x="405" y="270" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">L0</text>
+
+  <!-- 记忆层 -->
+  <rect x="116" y="342" width="320" height="92" rx="8" fill="#d1fae5" stroke="#10b981"/>
+  <text x="130" y="366" font-size="14" font-weight="700" fill="#064e3b">记忆层</text>
+  <text x="130" y="386" font-size="11.5" fill="#064e3b" font-family="Consolas, monospace">app/memory/ · character_self.py</text>
+  <text x="130" y="404" font-size="11.5" fill="#065f46">SQLite 长期记忆 + 本轮动态状态事务</text>
+  <text x="130" y="422" font-size="11" fill="#047857">（审计里的"反思层 / 小脑①-④"是它内部命名）</text>
+
+  <!-- PromptCompiler -->
+  <rect x="586" y="248" width="238" height="186" rx="8" fill="#ede9fe" stroke="#8b5cf6"/>
+  <text x="600" y="274" font-size="14" font-weight="700" fill="#4c1d95">PromptCompiler</text>
+  <text x="600" y="294" font-size="11.5" fill="#4c1d95" font-family="Consolas, monospace">prompt_compiler.py</text>
+  <line x1="600" y1="306" x2="810" y2="306" stroke="#c4b5fd"/>
+  <text x="600" y="326" font-size="11.5" fill="#5b21b6">唯一 Prompt 装配点</text>
+  <text x="600" y="346" font-size="11.5" fill="#5b21b6">（人格 + 记忆在这里汇合）</text>
+  <line x1="600" y1="360" x2="810" y2="360" stroke="#c4b5fd"/>
+  <text x="600" y="382" font-size="11.5" fill="#5b21b6">↓ 调用外部 LLM</text>
+  <text x="600" y="404" font-size="12" font-weight="700" fill="#4c1d95">产出：CharacterIntent</text>
+  <rect x="770" y="408" width="40" height="20" rx="10" fill="#8b5cf6"/>
+  <text x="790" y="422" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">L1</text>
+
+  <!-- 3 Transport -->
+  <rect x="100" y="474" width="740" height="66" rx="10" fill="#fdf2f8" stroke="#f472b6"/>
+  <text x="116" y="500" font-size="15" font-weight="700" fill="#0f172a">Transport 层</text>
+  <text x="116" y="521" font-size="12" fill="#475569">contracts/v3/ · bridge/server.py ｜ 只搬 V3 事件与序列，不含业务状态</text>
+
+  <!-- 4 Frontend -->
+  <rect x="100" y="556" width="740" height="340" rx="10" fill="#f8fafc" stroke="#94a3b8"/>
+  <text x="116" y="580" font-size="15" font-weight="700" fill="#0f172a">Frontend / Live2D 层</text>
+  <text x="116" y="600" font-size="12" fill="#475569">frontend/src/character/ ｜ 内含 轴③三柱 与 轴② L2–L5 执行链</text>
+
+  <!-- PresentationIngress -->
+  <rect x="116" y="612" width="708" height="50" rx="8" fill="#ede9fe" stroke="#8b5cf6"/>
+  <text x="132" y="634" font-size="13" font-weight="700" fill="#4c1d95">PresentationIngress</text>
+  <text x="286" y="634" font-size="12" fill="#5b21b6">— 所有离散语义表现进入控制链前的唯一仲裁口</text>
+  <rect x="770" y="620" width="40" height="20" rx="10" fill="#8b5cf6"/>
+  <text x="790" y="634" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">L2</text>
+
+  <!-- 轴③ 三柱 -->
+  <rect x="116" y="694" width="228" height="86" rx="8" fill="#e0e7ff" stroke="#6366f1"/>
+  <text x="130" y="718" font-size="14" font-weight="700" fill="#312e81">环境层</text>
+  <text x="130" y="738" font-size="11" fill="#3730a3" font-family="Consolas, monospace">AmbientPerformanceEngine</text>
+  <text x="130" y="758" font-size="11.5" fill="#4338ca">情绪姿态底座 / 分拍脚本</text>
+
+  <rect x="364" y="694" width="228" height="86" rx="8" fill="#dbeafe" stroke="#2563eb"/>
+  <text x="378" y="718" font-size="14" font-weight="700" fill="#1e3a8a">导演层</text>
+  <text x="378" y="738" font-size="11" fill="#1e40af" font-family="Consolas, monospace">PerformanceDirector</text>
+  <text x="378" y="758" font-size="11.5" fill="#1d4ed8">本地补拍 / 情绪滞回 900ms</text>
+
+  <rect x="612" y="694" width="212" height="86" rx="8" fill="#cffafe" stroke="#0891b2"/>
+  <text x="626" y="718" font-size="14" font-weight="700" fill="#164e63">待机层</text>
+  <text x="626" y="738" font-size="11" fill="#155e75" font-family="Consolas, monospace">IdleActionScheduler</text>
+  <text x="626" y="758" font-size="11.5" fill="#0e7490">IDLE_TINTS 情绪染色</text>
+
+  <!-- chain -->
+  <rect x="116" y="796" width="708" height="74" rx="8" fill="#ecfdf5" stroke="#10b981"/>
+  <text x="132" y="822" font-size="12" font-family="Consolas, monospace" fill="#065f46">CharacterBehaviorResolver → CharacterPerformancePolicy → MotionArbiter</text>
+  <text x="132" y="842" font-size="12" font-family="Consolas, monospace" fill="#065f46">→ ParameterMixer → Live2DModelAdapter → Cubism</text>
+  <rect x="762" y="804" width="56" height="20" rx="10" fill="#10b981"/>
+  <text x="790" y="818" font-size="11" font-weight="700" fill="#ffffff" text-anchor="middle">L3→L5</text>
+
+  <!-- 5 Stage -->
+  <rect x="100" y="916" width="740" height="66" rx="10" fill="#f1f5f9" stroke="#94a3b8"/>
+  <text x="116" y="942" font-size="15" font-weight="700" fill="#0f172a">Stage / 壁纸层</text>
+  <text x="116" y="963" font-size="12" fill="#475569">StageBackground.tsx · theme.ts ｜ 视觉外壳，不写 Live2D / Runtime / Transport 任何状态</text>
+
+  <!-- ============ 缝合点箭头 ============ -->
+  <!-- ① -->
+  <line x1="440" y1="291" x2="582" y2="291" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+  <circle cx="511" cy="271" r="13" fill="#f59e0b"/>
+  <text x="511" y="276" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">1</text>
+  <!-- ② -->
+  <line x1="440" y1="388" x2="582" y2="388" stroke="#334155" stroke-width="2" marker-end="url(#ar)"/>
+  <circle cx="511" cy="368" r="13" fill="#10b981"/>
+  <text x="511" y="373" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">2</text>
+
+  <!-- ③ 主干 -->
+  <line x1="705" y1="436" x2="705" y2="608" stroke="#7c3aed" stroke-width="3" marker-end="url(#arP)"/>
+  <circle cx="705" cy="500" r="13" fill="#7c3aed"/>
+  <text x="705" y="505" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">3</text>
+
+  <!-- ④ 回流 -->
+  <polyline points="718,694 718,676 66,676 66,388 112,388"
+            fill="none" stroke="#0891b2" stroke-width="2.5"
+            stroke-dasharray="7 5" marker-end="url(#arC)"/>
+  <circle cx="66" cy="552" r="13" fill="#0891b2"/>
+  <text x="66" y="557" font-size="12" font-weight="700" fill="#ffffff" text-anchor="middle">4</text>
+
+  <!-- ============ 右侧面板 ============ -->
+  <rect x="880" y="120" width="640" height="862" rx="12" fill="#ffffff" stroke="#e2e8f0"/>
+  <text x="904" y="154" font-size="17" font-weight="700" fill="#0f172a">三把刀 · 一张图归位</text>
+  <text x="904" y="178" font-size="12" fill="#64748b">同一个系统，三种切法。混用就会造出"人格层 vs 导演层"这种假同级。</text>
+
+  <line x1="904" y1="196" x2="1496" y2="196" stroke="#e2e8f0"/>
+
+  <text x="904" y="222" font-size="13.5" font-weight="700" fill="#0f172a">轴① 进程 / 部署平面</text>
+  <text x="904" y="242" font-size="11.5" fill="#64748b">ARCHITECTURE.md:23-29 ｜ 问"它跑在哪个进程"</text>
+  <text x="916" y="264" font-size="12" fill="#334155">生命周期层 · Runtime 层 · Transport 层</text>
+  <text x="916" y="282" font-size="12" fill="#334155">Frontend/Live2D 层 · Stage 壁纸层</text>
+
+  <line x1="904" y1="300" x2="1496" y2="300" stroke="#e2e8f0"/>
+
+  <text x="904" y="326" font-size="13.5" font-weight="700" fill="#0f172a">轴② 语义颗粒 L0–L5</text>
+  <text x="904" y="346" font-size="11.5" fill="#64748b">orchestration.md:140-147 ｜ 问"输出的是语义还是参数"</text>
+  <rect x="916" y="358" width="30" height="17" rx="8.5" fill="#f59e0b"/>
+  <text x="931" y="371" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">L0</text>
+  <text x="956" y="371" font-size="12" fill="#334155">角色长期定义（人格层）</text>
+  <rect x="916" y="382" width="30" height="17" rx="8.5" fill="#8b5cf6"/>
+  <text x="931" y="395" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">L1</text>
+  <text x="956" y="395" font-size="12" fill="#334155">本轮语义意图（LLM 输出）</text>
+  <rect x="916" y="406" width="30" height="17" rx="8.5" fill="#8b5cf6"/>
+  <text x="931" y="419" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">L2</text>
+  <text x="956" y="419" font-size="12" fill="#334155">表现编排与所有权（Ingress）</text>
+  <rect x="916" y="430" width="30" height="17" rx="8.5" fill="#10b981"/>
+  <text x="931" y="443" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">L3</text>
+  <text x="956" y="443" font-size="12" fill="#334155">逻辑动作 / 表情（nod、smile）</text>
+  <rect x="916" y="454" width="30" height="17" rx="8.5" fill="#10b981"/>
+  <text x="931" y="467" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">L4</text>
+  <text x="956" y="467" font-size="12" fill="#334155">逻辑参数贡献（head.x…）</text>
+  <rect x="916" y="478" width="30" height="17" rx="8.5" fill="#10b981"/>
+  <text x="931" y="491" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">L5</text>
+  <text x="956" y="491" font-size="12" fill="#334155">模型实际参数写入（Cubism）</text>
+  <text x="916" y="513" font-size="11.5" fill="#dc2626">L0–L5 横跨轴①的 Runtime 与 Frontend 两层 —— 它不是部署单元。</text>
+
+  <line x1="904" y1="532" x2="1496" y2="532" stroke="#e2e8f0"/>
+
+  <text x="904" y="558" font-size="13.5" font-weight="700" fill="#0f172a">轴③ 表现层三柱</text>
+  <text x="904" y="578" font-size="11.5" fill="#64748b">performance-recipes-sop.md:41-45 ｜ 问"谁在抢话筒"</text>
+  <text x="916" y="600" font-size="12" fill="#334155">环境层 · 导演层 · 待机层</text>
+  <text x="916" y="618" font-size="11.5" fill="#dc2626">三者是平级的消费者，共用同一张 performance-recipes.ts。</text>
+  <text x="916" y="636" font-size="11.5" fill="#dc2626">它们住在 Frontend 层内部，不是"人格层"的兄弟。</text>
+
+  <line x1="904" y1="656" x2="1496" y2="656" stroke="#e2e8f0"/>
+
+  <text x="904" y="682" font-size="13.5" font-weight="700" fill="#0f172a">真正的交织只有 4 处</text>
+
+  <circle cx="917" cy="706" r="11" fill="#f59e0b"/>
+  <text x="917" y="710" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+  <text x="938" y="703" font-size="12" font-weight="700" fill="#334155">人格 → Prompt（单向只读）</text>
+  <text x="938" y="719" font-size="11" fill="#64748b" font-family="Consolas, monospace">persona.py:44 → prompt_compiler.py:134</text>
+
+  <circle cx="917" cy="748" r="11" fill="#10b981"/>
+  <text x="917" y="752" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+  <text x="938" y="745" font-size="12" font-weight="700" fill="#334155">记忆 → Prompt（单向只读）</text>
+  <text x="938" y="761" font-size="11" fill="#64748b" font-family="Consolas, monospace">orchestration.md:457-477 装配顺序</text>
+
+  <circle cx="917" cy="790" r="11" fill="#7c3aed"/>
+  <text x="917" y="794" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+  <text x="938" y="787" font-size="12" font-weight="700" fill="#334155">LLM 语义 → 前端（唯一主干，跨网络）</text>
+  <text x="938" y="803" font-size="11" fill="#64748b" font-family="Consolas, monospace">character.intent → PresentationIngress（:695-706）</text>
+
+  <circle cx="917" cy="832" r="11" fill="#0891b2"/>
+  <text x="917" y="836" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+  <text x="938" y="829" font-size="12" font-weight="700" fill="#334155">前端 → 后端回流（唯一反向线）</text>
+  <text x="938" y="845" font-size="11" fill="#64748b" font-family="Consolas, monospace">ResidueIdleTint.ts:1-5,57 → classify_residue</text>
+
+  <rect x="904" y="866" width="592" height="96" rx="8" fill="#fef9c3" stroke="#facc15"/>
+  <text x="920" y="890" font-size="12.5" font-weight="700" fill="#713f12">为什么感觉"都有互相交织"</text>
+  <text x="920" y="910" font-size="11.5" fill="#854d0e">因为第 4 条是唯一一条反向线：表现层回到后端读对话历史。</text>
+  <text x="920" y="928" font-size="11.5" fill="#854d0e">它一条线，看起来像整片交织。其余全是自上而下的单向流。</text>
+  <text x="920" y="948" font-size="11.5" fill="#854d0e">3 条下行 + 1 条上行 = 全部跨层关系。</text>
+</svg>
+</body>
+</html>

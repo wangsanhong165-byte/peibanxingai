@@ -28,6 +28,8 @@ from app.interfaces.llm import LLMInterface, LLMResponse, VisionRequestError
 from app.interfaces.tool import ToolInterface
 from app.runtime.tool_coordinator import ToolCoordinator
 from app.runtime.visual_attachments import redact_prompt_messages
+from app.runtime.stream_json import SegmentStreamParser
+from app.runtime.stream_reply import StreamedReplyTracker
 _MAX_TOOL_ROUNDS = min(3, max(1, int(os.environ.get("AGENT_MAX_TOOL_ROUNDS", "3"))))
 
 
@@ -67,6 +69,68 @@ class DecisionStep(Step):
             tool_supervisor=tool_supervisor,
             max_rounds=_MAX_TOOL_ROUNDS,
         )
+
+    async def _generate(self, messages: list, tools: list | None, ctx: CharacterTurn, *, stream: bool = False):
+        """Run one decision call, streaming it when it is the first of the turn.
+
+        The first call is the one the user waits on, so it is streamed: the
+        reply text is published as soon as the model finishes writing the
+        segments array, seconds before TTS and persistence finish. Any doubt —
+        no sink, a tool call, a provider without streaming, a broken stream —
+        falls through to the canonical non-streamed call, which keeps the tool
+        loop, the reasoning echo and the request shape unchanged.
+        """
+        if stream:
+            streamed = await self._streamed_call(messages, tools, ctx)
+            if streamed is not None:
+                return streamed
+        return await self.llm.generate(messages, tools=tools)
+
+    async def _streamed_call(self, messages: list, tools: list | None, ctx: CharacterTurn):
+        """One streamed decision call, or None to use the non-streamed path."""
+        stream = getattr(ctx, "stream", None)
+        if stream is None or not getattr(stream, "enabled", False):
+            return None
+        stream_chat = getattr(self.llm, "stream_chat", None)
+        if stream_chat is None:
+            return None
+        parser = SegmentStreamParser()
+        tracker = StreamedReplyTracker(ctx)
+        response = None
+        try:
+            async for event in stream_chat(messages, tools=tools):
+                if event.get("done"):
+                    response = event.get("response")
+                    break
+                delta = event.get("delta")
+                if not delta or parser.broken:
+                    continue
+                if "llm_first_token_ms" not in ctx.metrics:
+                    # Time to first token: the floor of the whole turn, and the
+                    # number the streamed path exists to shrink.
+                    ctx.mark("llm_first_token")
+                completed = parser.feed(delta)
+                if completed:
+                    tracker.accept(completed)
+                if parser.array_closed:
+                    # Every segment is written and clean: this text is exactly
+                    # what the validator will keep, so show it now.
+                    await tracker.publish()
+                    if "text_streamed_ms" not in ctx.metrics:
+                        ctx.mark("text_streamed")
+            if response is None:
+                return None
+            await tracker.publish()
+            if "text_streamed_ms" not in ctx.metrics and tracker.published:
+                ctx.mark("text_streamed")
+        except Exception:
+            logger.warning("Streamed LLM call failed — using generate()", exc_info=True)
+            return None
+        if response.tool_calls:
+            # The streamed path does not own the tool loop (assistant tool-call
+            # message, reasoning echo, continuation): hand the turn back.
+            return None
+        return response
 
     async def run(self, ctx: CharacterTurn) -> None:
         from app.runtime.response_validator import ResponseValidator, ValidatedResponse
@@ -130,13 +194,18 @@ class DecisionStep(Step):
                     resolved.append(role or "unknown")
             ctx.prompt_sources = resolved
 
+        streaming_pending = True
+
         def _llm_gen(msgs, tools=None):
+            nonlocal streaming_pending
             _sync_prompt_sources(msgs)
             clean_messages = deepcopy(msgs)
             for message in clean_messages:
                 message.pop("_source_id", None)
             ctx.prompt_messages = redact_prompt_messages(clean_messages)
-            return self.llm.generate(clean_messages, tools=tools)
+            first = streaming_pending
+            streaming_pending = False
+            return self._generate(clean_messages, tools, ctx, stream=first)
 
         try:
             messages, response, accumulated_usage, final_reply = await self.tool_coordinator.execute_loop(
@@ -174,6 +243,12 @@ class DecisionStep(Step):
             allowed_emotions=ctx.allowed_emotions,
             semantic_context=user_text,
         )
+        # Coercions the validator performed on the model's own fields (unknown
+        # emotion → neutral, unknown/idle behavior → speak). Only the primary
+        # call is counted: the repair path is already flagged separately by
+        # assistant_reply_semantic_recovered, and double-counting the same
+        # normalisation across two validations would inflate the report.
+        ctx.warnings.extend(safe.warnings)
         original_reply = (final_reply or response.reply).strip()
         if not safe.valid:
             if visual_attachments:
@@ -309,6 +384,15 @@ class DecisionStep(Step):
             ctx.llm_usage["visual"] = dict(ctx.visual_diagnostics)
         provider_reasoning = (response.reasoning or "").strip()
         ctx.reasoning = "\n\n".join(part for part in (provider_reasoning, tagged_reasoning) if part)
+        # The user-visible answer text exists from here: everything after this
+        # point (TTS, performance, persistence) is delivery, not thinking.
+        ctx.mark("text_ready")
+        stream = getattr(ctx, "stream", None)
+        if stream is not None:
+            # Publish the finished text now: the client should read the answer
+            # while the voice is still being synthesized, not after the whole
+            # pipeline (including persistence) has completed.
+            await stream.push_text(ctx)
 
         # Add turns to conversation
         conversation = ctx.conversation

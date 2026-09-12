@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Optional, Callable
 
 from app.memory.store import memory_store
-from app.memory.extractor import run_extraction_pipeline
+from app.memory.extractor import run_extraction_pipeline, backfill_retrieval_keys
 from app.memory.reviewer import review_turn
 from app.memory.compiler import (
     compile_today_and_assemble,
@@ -278,6 +278,15 @@ class MemoryTicker:
             self._store.backfill_embeddings(character_id=char_id, limit=50)
         except Exception:
             logger.exception("Embedding backfill failed for %s", char_id)
+        # Retrieval-key backfill: rows stored before the extractor emitted
+        # tags/paraphrases are unreachable by a differently-worded query
+        # ("我的职业是什么" vs "用户是软件开发人员" share no text at all).
+        # Bounded per cycle so the offline cadence self-heals the corpus
+        # gradually; idempotent, and a no-op once every row has keys.
+        try:
+            backfill_retrieval_keys(self._store, self._llm_adapter, char_id)
+        except Exception:
+            logger.exception("Retrieval-key backfill failed for %s", char_id)
 
         stats = run_extraction_pipeline(
             self._llm_adapter, character_name=char_name, character_id=char_id,
@@ -335,7 +344,23 @@ class MemoryTicker:
                 # enough to be worth it; no-ops otherwise).
                 try:
                     from app.memory.merger import merge_memories
-                    merge_memories(self._llm_adapter, self._store, character_id=character_id)
+                    # The stats were discarded here, and the merger logs nothing
+                    # of its own, so "has this ever merged anything?" was
+                    # unanswerable — the same blind spot the arbitrator had.
+                    # Measured 2026-09-11: only monika (41 rows) clears
+                    # _MIN_MEMORIES_TO_MERGE=40, so this line is what decides
+                    # whether that threshold should move (audit §19, decision ③).
+                    _merge_stats = merge_memories(
+                        self._llm_adapter, self._store, character_id=character_id
+                    )
+                    logger.info(
+                        "Memory merge for %s: considered=%s merged=%s obsolete=%s "
+                        "skipped=%s (below-threshold skip=%s)",
+                        character_id, _merge_stats.get("groups_considered"),
+                        _merge_stats.get("merged"), _merge_stats.get("obsolete"),
+                        _merge_stats.get("skipped"), _merge_stats.get("skipped", 0)
+                        and _merge_stats.get("groups_considered", 0) == 0,
+                    )
                 except Exception:
                     logger.exception("Memory merge failed for %s", character_id)
                 # Weekly reflection (insights + relationship style): gated by

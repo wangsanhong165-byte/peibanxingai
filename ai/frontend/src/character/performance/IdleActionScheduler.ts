@@ -223,8 +223,12 @@ function buildKeyframes(
     frames = [frame(0, {}), frame(.28, { headX: side * 1.4, headZ: side * 6, eyeX: -side * .2 }),
       frame(.64, { headZ: side * 4.8 }), frame(1, {})]
   } else if (label === 'weight-shift') {
-    frames = [frame(0, {}), frame(.34, { bodyX: side * 5.5, headX: -side * 1.4, headZ: -side * 2.6 }),
-      frame(.7, { bodyX: side * 4.4, headZ: -side * 2 }), frame(1, {})]
+    // 2026-09-08 calibration rewire: body.x is a visually DEAD channel on
+    // shirone (±10 full swing diffs below idle jitter) — the weight shift
+    // reads through head.z tilt with a token torso residual; the gaze holds
+    // its target (eyeX counter) so the shift reads as posture, not looking.
+    frames = [frame(0, {}), frame(.34, { headZ: side * 4.8, bodyX: side * 1.8, headX: -side * 1.2, eyeX: side * .1 }),
+      frame(.7, { headZ: side * 3.8, bodyX: side * 1.4, eyeX: side * .08 }), frame(1, {})]
   } else if (label === 'look-around') {
     // 2026-09-05 redesign: replaces 'gentle-lean' — a slow pure body-pitch in
     // idle read as an eerie slouch (user report "大前倾不太好看"). A motivated
@@ -252,14 +256,19 @@ function buildKeyframes(
   } else if (label === 'reposition') {
     // Occasional large posture change — supplies the "long tail" of motion the
     // reference performance shows (rare 10°+ moves between many small ones).
-    frames = [frame(0, {}), frame(.32, { bodyX: side * 8, headX: -side * 1.8, headZ: -side * 3 }),
-      frame(.66, { bodyX: side * 6.4, headZ: -side * 2.4 }), frame(1, {})]
+    // 2026-09-08 calibration rewire: the head LEADS the reposition (head.x is
+    // the strongest calibrated channel) and the eyes arrive first; the torso
+    // follows as a token residual instead of carrying the move invisibly.
+    frames = [frame(0, {}), frame(.32, { headX: side * 6.5, headZ: -side * 3.2, bodyX: side * 2.6, eyeX: side * .28 }),
+      frame(.66, { headX: side * 4.6, headZ: -side * 2.4, bodyX: side * 2, eyeX: side * .18 }), frame(1, {})]
   } else if (label === 'micro-stretch') {
     // A small wake-up stretch: chest lifts, chin raises, slight side bend —
     // the "been standing a while" comfort move. Slow and round, never snappy.
-    frames = [frame(0, {}), frame(.35, { bodyY: 2, headY: 2.2, bodyX: side * 1.4, headZ: side * 1.6 }),
-      frame(.62, { bodyY: 1.7, headY: 1.8, bodyX: side * 1.1 }),
-      frame(.85, { bodyY: .5, headY: .45 }), frame(1, {})]
+    // 2026-09-08: chin-raise reads through headY (body.y is a dead channel);
+    // the gaze drifts up with the chin.
+    frames = [frame(0, {}), frame(.35, { headY: 3.4, headZ: side * 2, bodyY: 1.1, eyeY: .14 }),
+      frame(.62, { headY: 2.6, headZ: side * 1.4, bodyY: .9, eyeY: .1 }),
+      frame(.85, { headY: .7, bodyY: .3 }), frame(1, {})]
   } else if (label === 'look-back') {
     // Head dips, gaze slides down-and-up as if checking something at waist
     // height, then returns — the quiet "thinking about you" idle beat.

@@ -664,6 +664,7 @@ class CharacterRuntime:
         turn_input: TurnInput,
         status_callback=None,
         confirmation_callback=None,
+        event_sink=None,
     ) -> CharacterTurn:
         """Run one typed character turn through the complete pipeline.
 
@@ -671,6 +672,10 @@ class CharacterRuntime:
             turn_input: Typed user, speech, tool, system, or initiative input.
             status_callback: Optional async callable called with status strings
                              during pipeline execution (e.g., tool calls).
+            confirmation_callback: Optional async tool-approval callback.
+            event_sink: Optional async callable receiving transport events as
+                        soon as the answer text and each audio clip exist, so
+                        the client does not wait for the whole pipeline.
 
         Returns the completed or failed CharacterTurn.
         """
@@ -686,6 +691,7 @@ class CharacterRuntime:
                     status_callback=status_callback,
                     confirmation_callback=confirmation_callback,
                     started_at=started_at,
+                    event_sink=event_sink,
                 )
             finally:
                 self._runtime_idle = True
@@ -698,6 +704,7 @@ class CharacterRuntime:
         status_callback,
         confirmation_callback,
         started_at: float,
+        event_sink=None,
     ) -> CharacterTurn:
         """Execute a turn while the runtime ownership lock is held."""
         # Ensure drain loop is running (retry after import-time failure
@@ -719,6 +726,15 @@ class CharacterRuntime:
                 parent_span_id="",
             ),
         )
+        # Latency milestones (text_ready / tts_first_clip) must share the e2e
+        # origin taken before the turn lock, not the turn's construction time.
+        turn.started_at = started_at
+        # Live delivery: publish the answer text and each audio clip the moment
+        # they exist instead of holding everything until the turn ends. A turn
+        # without a sink keeps the previous all-at-once behaviour.
+        from app.runtime.turn_stream import TurnStream
+
+        turn.stream = TurnStream(sink=event_sink)
         # Ensure telemetry turn_id matches the CharacterTurn turn_id
         if turn.telemetry:
             turn.telemetry.turn_id = turn.turn_id

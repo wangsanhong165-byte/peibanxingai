@@ -212,6 +212,13 @@ class ManagementHandler:
                 bool(params.get("enabled", True)),
             )
             return self._result_or_raise(result, "tool_settings_failed")
+        if action == "get_tool_settings":
+            return self._manager.get_tool_settings()
+        if action == "set_tool_settings":
+            auto_approve = params.get("auto_approve")
+            return self._manager.set_tool_settings(
+                bool(auto_approve) if auto_approve is not None else None
+            )
 
         if action == "switch_character":
             result = self._manager.switch_character(params.get("character_id", ""))

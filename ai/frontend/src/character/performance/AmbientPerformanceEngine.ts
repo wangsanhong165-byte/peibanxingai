@@ -8,9 +8,8 @@ import { facsFromVAD, logicalFaceFromFACS } from './FACSState.ts'
 import { resolveMotionStyle, type MotionStyleOptions, type ResolvedMotionStyle } from './MotionStyle.ts'
 import { SpeechPerformanceController } from './SpeechPerformanceController.ts'
 import type { VADVector } from './VADState.ts'
-import { semanticPostureFromVAD } from './SemanticPosture.ts'
 import { VoiceWaitingMotionController } from './VoiceWaitingMotionController.ts'
-import { emotionPostureAt } from './performance-recipes.ts'
+import { emotionPosture } from './performance-recipes.ts'
 
 export type AmbientPerformanceChannel = 'head' | 'body' | 'gaze'
 
@@ -39,11 +38,16 @@ export interface AmbientPerformanceFrame {
 }
 
 /**
- * Deep module for ambient character performance.
+ * Ambient character performance — SINGLE-WRITER body layer (2026-09-05
+ * 返璞归真 convergence).
  *
- * Exactly one activity generator supplies the base rhythm at a time. VAD
- * posture, activity transitions, capability filtering and motion ownership
- * are resolved here so callers submit one coherent pose layer to the mixer.
+ * Exactly one activity track (idle / speaking / waiting) owns the body axes
+ * at a time. Emotion colors the pose through exactly two ports: the FACE
+ * (expression presets + leak arc, elsewhere) and a small STATIC stance bias
+ * (LIVELY_POSTURES, ≤3deg, melted in/out by approachPose). There is no
+ * per-frame summing of independent oscillators — direction pile-ups are
+ * structurally impossible. Secondary physics (tail, blink, breath) stay
+ * single-writer by nature.
  */
 
 export class AmbientPerformanceEngine {
@@ -57,11 +61,6 @@ export class AmbientPerformanceEngine {
   private residueWasIdle = false
   private clockSeconds = 0
   private lastSwitchAt = -10
-  private emotionPose: Record<string, number> = {}
-  private lastPostureEmotion: string | undefined
-  private postureMirror = true
-  /** Emotion activation clock (seconds): drives phased posture scripts. */
-  private postureSince = 0
   private current: Record<string, number> = {}
   private eyeClose = 0
   private enhanced = true
@@ -102,6 +101,11 @@ export class AmbientPerformanceEngine {
     this.idle.setPhraseRequest(request)
   }
 
+  /** Tune the long-idle drowsiness thresholds (seconds) on the idle layer. */
+  configureSleep(drowsyAfterSec: number, asleepAfterSec: number): void {
+    this.idle.configureSleep(drowsyAfterSec, asleepAfterSec)
+  }
+
   setLegacy(enabled: boolean): void {
     this.enhanced = !enabled
     this.idle.setLegacy(enabled)
@@ -109,16 +113,9 @@ export class AmbientPerformanceEngine {
 
   reset(): void {
     this.current = {}
-    this.emotionPose = {}
     this.clockSeconds = 0
     this.lastSwitchAt = -10
-    // Posture state must reset too: a stale lastPostureEmotion made a
-    // same-emotion segment after reset resume its script MID-PHASE, and a
-    // stale mirror flipped the stance sign across resets.
-    this.lastPostureEmotion = undefined
-    this.postureMirror = true
     this.eyeClose = 0
-    this.postureSince = 0
     this.tailRootValue = 0
     this.tailRootVelocity = 0
     this.bodyEnvelope = 0
@@ -162,63 +159,17 @@ export class AmbientPerformanceEngine {
     let target: Record<string, number> = {}
     if (input.enabled) {
       if (this.activity === 'idle') target = logicalIdlePose(idle, gain * energyGain)
-      else if (this.activity === 'speaking') {
-        const pose = logicalSpeechPose(speech, gain * energyGain)
-        // Script/stance cooperation: while an emotion posture script holds a
-        // head opinion (this.emotionPose is the previous frame's live state),
-        // the ambient lateral stance yields half its range so the script's
-        // phase structure (dodge → look-back → hold) stays readable instead
-        // of being drowned by stance drift of the same magnitude.
-        if (Object.keys(this.emotionPose).some(key => key.startsWith('head.'))) {
-          pose['head.x'] *= 0.55
-          pose['head.z'] *= 0.55
-        }
-        target = pose
-      }
+      else if (this.activity === 'speaking') target = logicalSpeechPose(speech, gain * energyGain)
       else if (this.activity === 'listening' || this.activity === 'thinking') target = waiting
     }
-    if (input.enabled && this.enhanced) target = addLogical(target, vadPosture(input.vad, gain))
-    // Sustained emotion posture: ramp toward the segment's stance so it reads
-    // as mood settling in, and melt back on emotion change. Emotions with a
-    // phased script (POSTURE_SCRIPTS) get their stance SAMPLED along the
-    // timeline (approach beat → settle → living hold) instead of one frozen
-    // pose. Each new emotion alternates a left/right mirror so pout-leaning
-    // characters don't permanently turn one way.
-    if (input.emotion !== this.lastPostureEmotion) {
-      this.lastPostureEmotion = input.emotion
-      this.postureMirror = !this.postureMirror
-      this.postureSince = 0
-    }
-    this.postureSince += delta
-    const rawPosture = emotionPostureAt(
-      input.emotion,
-      this.style.preset,
-      this.postureSince * 1000,
-    )
-    // Mirror flips LATERAL axes only (yaw/roll/turn): pitch (head.y, body.y),
-    // ear pinning and tail lift are semantically vertical/emphasis channels —
-    // flipping them would turn "ears pin in anger" into "ears flare up".
-    const poseTarget = rawPosture && this.postureMirror
-      ? Object.fromEntries(Object.entries(rawPosture).map(([parameter, value]) => [
-          parameter,
-          lateralAxis(parameter) ? -value : value,
-        ]))
-      : rawPosture
-    const poseKeys = new Set([...Object.keys(this.emotionPose), ...Object.keys(poseTarget ?? {})])
-    const poseRate = poseTarget ? 2.4 : 3.0
-    for (const key of poseKeys) {
-      const from = this.emotionPose[key] ?? 0
-      const to = (poseTarget && poseTarget[key]) ?? 0
-      const value = from + (to - from) * (1 - Math.exp(-delta * poseRate))
-      if (Math.abs(value) > 0.001) this.emotionPose[key] = value
-      else delete this.emotionPose[key]
-    }
-    if (Object.keys(this.emotionPose).length) {
-      // Living hold: the stance breathes ±12% at ~0.17Hz — a held pose that
-      // freezes solid reads as mannequin, real posture keeps micro-adjusting.
-      const hold = 1 + 0.12 * Math.sin(this.clockSeconds * 1.05 + 1.3)
-      for (const key of Object.keys(this.emotionPose)) target[key] = (target[key] ?? 0) + this.emotionPose[key] * hold
-    }
+    // 2026-09-05 返璞归真: emotion body language is ONE static stance-bias
+    // vector (≤3deg, ears included, from LIVELY_POSTURES) melted in/out by
+    // approachPose — the single body track supplies ALL the motion. The old
+    // phased scripts + living-hold oscillator + VAD-posture sum piled
+    // same-sign channels into poses nobody designed (user report: 同方向
+    // 耸肩+偏头).
+    const bias = input.enabled ? emotionPosture(input.emotion, this.style.preset) : undefined
+    if (bias) target = addLogical(target, bias)
     target = filterChannels(target, input.blockedChannels)
     // Post-switch handoff: slow the release direction so the pose glides back
     // over ~1.5s instead of every idle layer collapsing to center in one beat.
@@ -231,17 +182,12 @@ export class AmbientPerformanceEngine {
       ? filterChannels(input.tracking, input.blockedChannels)
       : {}
     const resolvedPose = addLogical(this.current, tracking)
-    const tail = this.updateSecondaryTail(delta, resolvedPose, input.audioLevel, gain, input.enabled)
+    const tail = this.updateSecondaryTail(
+      delta, resolvedPose, input.audioLevel, gain, input.enabled, idle.sleepAmount,
+    )
     if (input.enabled && !input.blockedChannels.has('body')) {
-      // Coordination with emotion-posture tail channels: the posture script
-      // expresses INTENT (tail curls when shy, lashes when angry) — the
-      // inertial chain owns the tail only where the script has no opinion,
-      // otherwise the two writers fight frame by frame.
-      const emotionalTailKeys = new Set(
-        Object.keys(this.emotionPose).filter(key => key.startsWith('tail.')),
-      )
+      // The inertial chain owns the tail completely — no other writer.
       for (const [key, value] of Object.entries(tail)) {
-        if (emotionalTailKeys.has(key)) continue
         resolvedPose[key] = value
       }
     }
@@ -292,15 +238,21 @@ export class AmbientPerformanceEngine {
     audioLevel: number,
     gain: number,
     enabled: boolean,
+    sleepAmount: number,
   ): Record<string, number> {
     // Cadence: a real idle tail completes a sweep every 3-5s. The old rate
     // (0.74 rad/s ≈ 8.5s period) plus the slow 0.43× beat term let the
     // composite dwell in one direction for 20s+ — reading as a frozen pose.
     // Faster primary + weaker beat keeps the sweep regular.
-    const activityRate = this.activity === 'speaking' ? 1.5 : 1.15
+    // 睡意改写尾巴语汇（真机反馈"睡着像死了一样"，但清醒摆频在睡姿上又
+    // 太精神）：睡着的尾巴是缓慢漂移——摆频 ×(1-0.72·sleep)（周期 5.5s
+    // → ~19s），幅度 ×(1-0.65·sleep)。不停摆（死相），也不按清醒节拍 wag。
+    const sleepRate = 1 - 0.72 * sleepAmount
+    const sleepAmp = 1 - 0.65 * sleepAmount
+    const activityRate = (this.activity === 'speaking' ? 1.5 : 1.15) * sleepRate
     this.tailPhase += dt * activityRate
-    const autonomous = Math.sin(this.tailPhase) * 5.4
-      + Math.sin(this.tailPhase * 0.43 + 1.3) * 0.9
+    const autonomous = (Math.sin(this.tailPhase) * 5.4
+      + Math.sin(this.tailPhase * 0.43 + 1.3) * 0.9) * sleepAmp
     // Body motion reaches the tail through a lagged, compressed envelope —
     // a real tail lags and softens torso/head swings instead of mirroring
     // them (mirroring tracking motion reads as the tail being yanked by the
@@ -333,9 +285,9 @@ export class AmbientPerformanceEngine {
       const progress = index / Math.max(1, this.tailSegmentValues.length - 1)
       const attenuation = 0.97
       const travellingWave = Math.sin(this.tailPhase * 1.08 - index * 0.21)
-        * (0.3 + progress * 0.85)
+        * (0.3 + progress * 0.85) * sleepAmp
       const counterWave = Math.sin(this.tailPhase * 0.51 + index * 0.11 + 0.8)
-        * (0.08 + progress * 0.24)
+        * (0.08 + progress * 0.24) * sleepAmp
       const desired = clamp(parent * attenuation + travellingWave + counterWave, -10, 10)
       // Damping stays above ζ≈0.7 at every stage: below that the chain
       // ring-resonates against the slow wave and rails into its clamp.
@@ -367,7 +319,7 @@ export class AmbientPerformanceEngine {
 }
 
 function logicalIdlePose(snapshot: IdleBehaviorSnapshot, gain: number): Record<string, number> {
-  return {
+  const pose: Record<string, number> = {
     'head.x': snapshot.headX * gain,
     'head.y': snapshot.headY * gain,
     'head.z': snapshot.headZ * gain,
@@ -383,13 +335,13 @@ function logicalIdlePose(snapshot: IdleBehaviorSnapshot, gain: number): Record<s
     'body.y': (snapshot.bodyY
       + clamp(snapshot.headY * 0.18 * (1 - snapshot.sleepAmount), -0.3, 0.3)) * gain,
     'body.z': (-snapshot.bodyX * 0.18 + snapshot.headZ * 0.24 + snapshot.headX * 0.12) * gain,
-    // Deep torso output axes (shirone ParamBodyAngleY2/Z2): secondary layers
-    // that add depth to the same lean. A fraction of the primary axes so the
-    // rig's two torso stages bend together instead of only the first.
-    'body.y2': (snapshot.bodyY
-      + clamp(snapshot.headY * 0.18 * (1 - snapshot.sleepAmount), -0.3, 0.3)) * 0.6 * gain,
-    'body.z2': (-snapshot.bodyX * 0.18 + snapshot.headZ * 0.24 + snapshot.headX * 0.12) * 0.6 * gain,
   }
+  // 深睡耳抽动 rides the ear accessory channel (shirone's hands) — sparse
+  // writers only: the keys exist just while a twitch envelope is playing,
+  // so the arbiter's ear presets never share a frame with this writer.
+  if (snapshot.earLeftForward) pose['ear.left.forward'] = snapshot.earLeftForward
+  if (snapshot.earRightForward) pose['ear.right.forward'] = snapshot.earRightForward
+  return pose
 }
 
 function logicalSpeechPose(
@@ -405,14 +357,7 @@ function logicalSpeechPose(
     'body.x': (sample.bodyX + sample.headX * 0.30) * gain,
     'body.y': (sample.bodyY + sample.headY * 0.15) * gain,
     'body.z': (sample.bodyZ + sample.headZ * 0.18) * gain,
-    // Deep torso output axes follow the primary lean at 60% (depth layers).
-    'body.y2': (sample.bodyY + sample.headY * 0.15) * 0.6 * gain,
-    'body.z2': (sample.bodyZ + sample.headZ * 0.18) * 0.6 * gain,
   }
-}
-
-function vadPosture(vad: VADVector, gain: number): Record<string, number> {
-  return semanticPostureFromVAD(vad, gain)
 }
 
 function addLogical(
@@ -457,19 +402,6 @@ function filterChannels(
     if (key.startsWith('eye.')) return !blocked.has('gaze')
     return true
   }))
-}
-
-/** Lateral (left/right) axes flip under posture mirroring; vertical and
- *  emphasis axes (pitch, ear pin, tail lift) keep their sign. */
-function lateralAxis(parameter: string): boolean {
-  if (parameter.startsWith('ear.')) {
-    // ear.<side>.<axis>: the forward/back pin is an emphasis axis — only the
-    // side pairing swaps meaning under a mirror. shirone's authored channels
-    // are all forward pins, so no ear axis flips.
-    return false
-  }
-  if (parameter.startsWith('tail.')) return false
-  return parameter.endsWith('.x') || parameter.endsWith('.z')
 }
 
 function clamp(value: number, min: number, max: number): number {

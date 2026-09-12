@@ -3,8 +3,8 @@
 The frontend fires the command with NO payload (it holds no conversation
 transcript); management must classify the freshest recorder summaries.
 Runs against the real residue corpus (vectors cached in data/memory, hash
-current as of 2026-09-06) with the rerank channel off (conftest) — the
-fallback logic, not the scorer, is what's under test.
+current as of 2026-09-06) on the pure-cosine scorer — the fallback logic,
+not the scorer, is what's under test.
 """
 
 from __future__ import annotations

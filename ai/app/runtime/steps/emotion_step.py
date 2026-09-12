@@ -1,9 +1,16 @@
 """EmotionStep — analyze reply text and update character emotion."""
 
+import logging
 import re
 
 from app.runtime.pipeline import Step
 from app.runtime.character_turn import CharacterTurn
+
+# Deliberately NOT __name__: the bridge routes "bridge*" and "memory*" at INFO
+# (bridge/server.py:300-315) and leaves runtime loggers on root's WARNING, so a
+# module-named logger here would silently drop the tier-3 breadcrumbs this step
+# just gained.
+logger = logging.getLogger("memory.emotion_step")
 
 
 # Keyword → emotion mapping for lightweight analysis. Only used when the LLM
@@ -149,6 +156,17 @@ class EmotionStep(Step):
         # cos≥0.60/±0.05；文本 ≥6 字；含被否定情绪标记时拒绝）才采纳。
         # LLM 情绪永远优先。
         emotion = _detect_emotion(text)
+        # Tier-3 entry is otherwise INVISIBLE: this module had no logger, the
+        # prototype classifier only logs when it is actually called, and its
+        # absence was therefore indistinguishable from "tier 3 never runs".
+        # Measured 2026-09-11: "prototype vote" appears 0 times in the whole log
+        # history while memory.prototypes IS routed at INFO (bridge/server.py:312),
+        # i.e. tiers 1/2 have always supplied the emotion. Named under "memory."
+        # on purpose — that is the only subtree the bridge routes at INFO.
+        logger.info(
+            "Emotion tier-3 fallback: keyword=%s text=%r",
+            emotion, text[:40],
+        )
         if emotion == "neutral" and len(text) >= 6:
             try:
                 from app.memory.emotion_prototypes import classify_emotion
@@ -156,7 +174,12 @@ class EmotionStep(Step):
                 match = classify_emotion(text)
                 if match is not None and not _has_negated_marker(text):
                     emotion = match[0]
+                    logger.info(
+                        "Emotion second opinion: %s (cos=%.3f) for %r",
+                        match[0], match[1], text[:40],
+                    )
             except Exception:
+                logger.exception("Emotion second opinion failed; keeping keyword result")
                 emotion = "neutral"
         if emotion != "neutral":
             self._update_character_emotion(ctx, emotion)

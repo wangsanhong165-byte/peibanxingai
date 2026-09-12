@@ -11,6 +11,39 @@ VALID_TYPES = {
     "relationship", "open_loop", "insight", "relationship_style",
 }
 
+# ── "pinned" has to mean pinned ──────────────────────────────────────────
+# The retrieval gate exempts pinned-level rows from its evidence requirement so
+# user-pinned memories always surface (store.search_memories). The pin toggle
+# in the memory panel writes importance = PINNED_IMPORTANCE, so that value is
+# the only thing allowed to claim the exemption, and LLM-produced importance is
+# capped below it.
+#
+# Measured 2026-09-10: the bar used to be 0.9, which the extraction model can
+# reach on its own. Exactly one live row sat at 0.9 (an irrelevant roleplay
+# preference, LLM-assigned), no row was ever at 1.0 (nobody had used the pin
+# toggle), and that single row bypassed the gate in 21 of 87 measured queries —
+# so the exemption had no upside and a measurable downside.
+PINNED_IMPORTANCE = 1.0
+MAX_LLM_IMPORTANCE = 0.95
+
+# Question-shaped content is never a durable fact: "用户喜欢吃什么" once sat
+# in the preferences table at importance 0.8 and surfaced in the prompt's
+# learned-likes line every turn (2026-09-08 audit). Drop it — 宁缺毋滥.
+_QUESTION_SHAPE = re.compile(
+    r"是否|什么时候|啥时候|何时|为什么|为啥|多少|怎么|难道"
+    r"|吗[？?。！!～~]*$|呢[？?。！!～~]*$|什么[？?。！!～~]*$"
+)
+
+# A preference is a stable like/dislike; today/yesterday wording marks a
+# one-shot event, which belongs in the episode bucket instead.
+_SINGLE_EVENT_MARKERS = (
+    "今天", "昨天", "前天", "今晚", "昨晚", "今早", "刚才", "刚刚",
+)
+
+# Same trigger words the fact→preference retype below uses: a question-shaped
+# fact would otherwise be silently retyped into a fake preference.
+_PREFERENCE_WORDS = ("喜欢", "讨厌", "不喜欢", "偏好")
+
 
 def normalize_candidate(raw: dict[str, Any]) -> dict | None:
     content = str(raw.get("fact") or raw.get("content") or "").strip()
@@ -20,6 +53,17 @@ def normalize_candidate(raw: dict[str, Any]) -> dict | None:
     memory_type = str(raw.get("type", "fact"))
     if memory_type not in VALID_TYPES:
         memory_type = "fact"
+    if _QUESTION_SHAPE.search(content) and (
+        memory_type == "preference"
+        or (memory_type == "fact" and any(
+            word in content for word in _PREFERENCE_WORDS
+        ))
+    ):
+        return None
+    if memory_type == "preference" and any(
+        marker in content for marker in _SINGLE_EVENT_MARKERS
+    ):
+        memory_type = "episode"
     if memory_type == "fact":
         if any(word in content for word in ("喜欢", "讨厌", "不喜欢", "偏好")):
             memory_type = "preference"
@@ -46,20 +90,23 @@ def normalize_candidate(raw: dict[str, Any]) -> dict | None:
     # relative time into absolute dates inside `content`; `observed` is when
     # the fact was seen. Unparseable values are dropped by the store.
     observed = str(raw.get("observed") or raw.get("time") or "").strip() or None
-    tags = [
-        str(tag).strip() for tag in (raw.get("tags") or [])
-        if str(tag).strip()
-    ][:8]
-    paraphrases = [
-        str(text).strip() for text in (raw.get("paraphrases") or [])
-        if str(text).strip()
-    ][:6]
+    # Retrieval keys come from the model; scaffolding-only keys are dropped
+    # here too, so a memory never becomes the answer to every question of that
+    # shape (retrieval.clean_retrieval_keys owns the rule).
+    from app.memory.retrieval import clean_retrieval_keys
+
+    tags = clean_retrieval_keys(raw.get("tags"), cap=8)
+    paraphrases = clean_retrieval_keys(raw.get("paraphrases"), cap=6)
     return {
         "memory_type": memory_type,
         "subject": subject,
         "predicate": predicate,
         "content": content,
-        "importance": float(raw.get("importance", 0.65) or 0.65),
+        # Capped below PINNED_IMPORTANCE on purpose: extraction may not claim
+        # the pinned-level retrieval exemption by rating itself 1.0.
+        "importance": min(
+            MAX_LLM_IMPORTANCE, float(raw.get("importance", 0.65) or 0.65)
+        ),
         "confidence": confidence,
         "stable_key": stable_key,
         "observed_at": observed,

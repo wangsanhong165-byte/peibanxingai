@@ -17,33 +17,58 @@ def _iso(days_ago: float) -> str:
     ).isoformat()
 
 
-def _local_label(days_ago: float) -> str:
-    local = (datetime.now(timezone.utc) - timedelta(days=days_ago)).astimezone()
-    return f"{local.month}月{local.day}日"
+def _label_from_iso(raw: str) -> str:
+    """The label the assembler renders for one exact instant (local time).
+
+    Derived from the SAME iso string the memory carries, so a clock tick
+    between building the fixture and rendering it cannot make this flaky.
+    """
+    local = datetime.fromisoformat(raw).astimezone()
+    return f"{local.month}月{local.day}日 {local.strftime('%H:%M')}"
 
 
 # ── dated rendering ───────────────────────────────────────────────────────
 
 
 def test_recent_state_renders_with_observed_date():
+    observed = _iso(8)
     _, parts = ContextAssembler().assemble_memories([{
         "type": "recent_state",
         "data": {
             "content": "主人在凌晨仍未睡觉，处于熬夜状态",
-            "observed_at": _iso(8),
+            "observed_at": observed,
         },
         "source": "hybrid",
     }])
-    assert parts == [f"[Recent state · {_local_label(8)}] 主人在凌晨仍未睡觉，处于熬夜状态"]
+    assert parts == [f"[Recent state · {_label_from_iso(observed)}] 主人在凌晨仍未睡觉，处于熬夜状态"]
 
 
 def test_fact_renders_with_recorded_date():
+    observed = _iso(20)
     _, parts = ContextAssembler().assemble_memories([{
         "type": "fact",
-        "data": {"content": "用户是软件开发人员", "observed_at": _iso(20)},
+        "data": {"content": "用户是软件开发人员", "observed_at": observed},
         "source": "hybrid",
     }])
-    assert parts == [f"[Fact · 记录于{_local_label(20)}] 用户是软件开发人员"]
+    assert parts == [f"[Fact · 记录于{_label_from_iso(observed)}] 用户是软件开发人员"]
+
+
+def test_observed_label_carries_the_clock_not_just_the_day():
+    """Hours are how the model tells a 凌晨 memory from an afternoon one.
+
+    2026-09-07: with date-only labels the character greeted a "凌晨仍未睡觉"
+    snapshot at 14:24 as if it were that morning.
+    """
+    observed = datetime(2026, 9, 7, 6, 24, tzinfo=timezone.utc).isoformat()
+    _, parts = ContextAssembler().assemble_memories([{
+        "type": "recent_state",
+        "data": {"content": "主人在凌晨仍未睡觉", "observed_at": observed},
+        "source": "hybrid",
+    }])
+    local = datetime.fromisoformat(observed).astimezone()
+    assert parts[0].endswith("] 主人在凌晨仍未睡觉")
+    assert parts[0].split("· ")[1].split("]")[0].endswith(local.strftime("%H:%M"))
+    assert local.strftime("%H:%M") != "00:00"
 
 
 def test_memory_without_timestamp_renders_plain():

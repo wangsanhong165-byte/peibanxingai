@@ -54,6 +54,8 @@ def system_fact_extraction() -> str:
 4. 标签用于后续检索，选择有辨识度的关键词，2~5个
 5. 如果摘要中没有值得提取的新内容，返回空数组 []
    宁缺毋滥：只在用户自己明确表现出该特质时才记录，不要从单次对话猜测性格
+   preference 只记稳定的好恶；疑问句（如"用户喜欢吃什么"）不得作为任何记忆输出；
+   单次发生的事件（今天道歉、被批评、某次对话里的事）用 episode，不用 preference
 6. type 只能是 fact、preference、recent_state、episode、relationship
    注意：不要提取 open_loop（未完成话题由系统从 [还悬着] 段自动提取，这里不要输出）
    维度到 type 的映射：作息习惯、性格特质、身份、长期方向 → fact；
@@ -77,6 +79,29 @@ def system_fact_extraction() -> str:
   {"fact": "用户习惯深夜活跃，常在凌晨两点后还在聊天", "type": "fact", "subject": "user", "predicate": "sleep_schedule", "stable_key": "fact:user:sleep_schedule", "confidence": 0.75, "importance": 0.6, "tags": ["作息", "熬夜"], "paraphrases": ["失眠", "晚睡", "几点睡"], "observed": "2026-08-27", "time": null},
   {"fact": "用户不想被提起工作失误的往事", "type": "preference", "subject": "user", "predicate": "sensitive_topic", "stable_key": "preference:user:sensitive_topic", "confidence": 0.8, "importance": 0.85, "tags": ["雷区"], "paraphrases": ["工作失误", "翻车的事"], "observed": "2026-09-04", "time": null}
 ]"""
+
+def system_retrieval_keys() -> str:
+    return """你是一个记忆检索键生成器。下面给出一批已经存好的记忆，每条带一个编号。
+
+为每条记忆生成两类检索键，用于日后用户用**不同的说法**提起同一件事时能把它找回来：
+
+- "tags"：2-5 个有辨识度的关键词（名词为主，如 作息/熬夜/职业）。
+- "paraphrases"：4-6 个用户日后**可能真的会打出来**的说法。必须包含两类：
+  ① 主题短语（同义词，如 熬夜→["失眠","晚睡","夜猫子"]）；
+  ② **疑问句形状**：用户想确认这件事时最可能怎么问，2-8 字，例如
+     记忆"用户夸过 AI 可爱" → ["有没有夸过我","我夸过你吗","说过我可爱吗"]
+     记忆"用户是软件开发人员" → ["我是做什么的","我的职业","干什么工作"]
+  检索时是拿**用户的问句**去撞这些键，所以只有主题短语是不够的。
+
+纪律：
+- 只依据记忆内容本身推断，不要编造记忆里没有的信息。
+- 说法要口语、短（2-8 字），像用户会打出来的字，不要写成句子。
+- 泛化词（如"用户"、"事情"、"喜欢"）没有检索价值，不要用。
+- paraphrases 内不要重复 tags 里已有的词。
+
+输出严格 JSON 数组，不要 markdown：[{"id": <编号>, "tags": ["...", "..."], "paraphrases": ["...", "..."]}, ...]
+编号必须与输入一一对应，不得遗漏任何一条。"""
+
 
 def system_compile_today(char_name: str = "") -> str:
     name = char_name or "我"

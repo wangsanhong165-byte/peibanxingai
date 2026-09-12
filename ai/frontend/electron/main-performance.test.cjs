@@ -53,9 +53,13 @@ test('startup refresh is bounded and stable runtime refresh remains on demand', 
 
   // This timer exists only while the bootstrap page is visible; loadAppUrl()
   // clears it in the preceding regression test.  Startup may refresh the
-  // cached snapshot, but must not bypass ProcessManager rate limiting.
-  assert.match(pollingLoop, /pm\.refresh\(\)/)
-  assert.doesNotMatch(pollingLoop, /pm\.refresh\(true\)/)
+  // cached snapshot; while the launch is still BLOCKED it may force a
+  // refresh, but only on a bounded boost (first 120 polls, ends at the first
+  // ready snapshot) so TEXT_READY is never displayed late by the plain 15s
+  // cadence.  Runtime refresh remains plain and on demand.
+  assert.match(pollingLoop, /pm\.refresh\(bootstrapBoost\)/)
+  assert.match(pollingLoop, /statusPollCounter <= 120/)
+  assert.match(pollingLoop, /!pm\.isReady\(\)/)
   assert.match(statusHandler, /pm\.refresh\(\)/)
 })
 

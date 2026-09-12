@@ -180,6 +180,37 @@ class TurnRecorder:
             ).fetchone()
         return json.loads(row["detail_json"]) if row else None
 
+    def _latency_project(self, turn: CharacterTurn) -> dict[str, Any]:
+        """Latency block: the real e2e value plus the user-visible milestones.
+
+        ``timeline`` below is only a reconstruction (it sums per-step
+        durations), so latency work must be judged from this block instead:
+        e2eMs is the wall clock Runtime measured, textReadyMs is when the final
+        answer text existed, ttsFirstClipMs when the first playable audio did.
+        """
+        def _ms(name: str) -> float | None:
+            value = turn.metrics.get(name)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return round(float(value), 2)
+            return None
+
+        steps = {
+            name.removesuffix("_ms"): round(float(value), 2)
+            for name, value in turn.metrics.items()
+            if name.endswith("_ms")
+            and name != "e2e_latency_ms"
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+        }
+        return {
+            "e2eMs": _ms("e2e_latency_ms"),
+            "textReadyMs": _ms("text_ready_ms"),
+            "textStreamedMs": _ms("text_streamed_ms"),
+            "ttsFirstClipMs": _ms("tts_first_clip_ms"),
+            "llmFirstTokenMs": _ms("llm_first_token_ms"),
+            "stepsMs": steps,
+        }
+
     def _project(self, turn: CharacterTurn) -> dict[str, Any]:
         plan = turn.output.performance
         step_events = []
@@ -282,6 +313,7 @@ class TurnRecorder:
             },
             "performance": {
                 "emotion": _safe_text(plan.emotion, 40),
+                "leak": _safe_text(plan.leak, 40) if plan.leak else None,
                 "behavior": _safe_text(plan.behavior, 40),
                 "attention": _safe_text(plan.attention, 40),
                 "intensity": max(0.0, min(1.0, float(plan.intensity))),
@@ -323,6 +355,7 @@ class TurnRecorder:
                 }
             },
             "visual": _visual_project(turn),
+            "latency": self._latency_project(turn),
             "timeline": step_events,
             "warnings": [_redact_text(item, 200) for item in turn.warnings[:20]],
             "error": (

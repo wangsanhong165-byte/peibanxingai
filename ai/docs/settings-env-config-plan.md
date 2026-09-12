@@ -6,7 +6,7 @@
 
 ## 现状
 
-- `config/.env` 持有根本配置:`LLM_ENGINE` / `LLM_BASE_URL` / `LLM_MODEL` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `LLM_TEMPERATURE` / `LLM_REASONING_EFFORT` / `LLM_TIMEOUT_SECONDS`,以及 ASR/TTS/GSVI 相关。**2026-09-06 增补**：记忆侧本地小模型变量同住此域——`MEMORY_EMBEDDINGS` 与 `RERANKER_*`（ENABLED / DEVICE / PREWARM / TOPK / MIN_SCORE / MARGIN / RETRIEVAL / RETRIEVAL_K，生效于 app/memory/reranker.py、store.py、prototypes.py）
+- `config/.env` 持有根本配置:`LLM_ENGINE` / `LLM_BASE_URL` / `LLM_MODEL` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `LLM_TEMPERATURE` / `LLM_REASONING_EFFORT` / `LLM_TIMEOUT_SECONDS`,以及 ASR/TTS/GSVI 相关。**2026-09-06 增补**：记忆侧本地小模型变量同住此域——`MEMORY_EMBEDDINGS`（生效于 app/memory/store.py）。**2026-09-11 更正**：原先列出的 `RERANKER_*`（ENABLED/DEVICE/PREWARM/TOPK/MIN_SCORE/MARGIN/RETRIEVAL/RETRIEVAL_K）**已全部作废**——重排模型连代码一起移除；记忆层现在是 CPU 侧 ONNX 嵌入 + 余弦原型分类，另有两个只在 A/B 时用的开关 `MEMORY_EVIDENCE_MIN_OVERLAP` 与 `MEMORY_NEAR_DUP`（生效于 app/memory/retrieval.py、store.py）。
 - `config_manager/llm.py` 有 LLMConfig schema(engine/deepseek/openai/ollama + base_url/model/api_key/temperature/reasoning_effort/timeout),但**只读**(经 os.environ)
 - 前端 `/api/settings`（bridge/server.py 的 `/api/settings` 路由）存的是**运行时 UI 设置**(data/settings.json),不含 .env 根本配置
 - **无写回 .env 的机制**

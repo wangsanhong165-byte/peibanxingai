@@ -44,7 +44,11 @@ def test_structured_memory_upsert_conflicts_and_hybrid_recall(tmp_path):
     )
     assert [item["content"] for item in active] == ["用户最喜欢草莓蛋糕"]
 
-    results = store.search_memories("我喜欢吃什么", character_id="monika", limit=5)
+    # Recall through a topic-bearing question. A frame-only question ("我喜欢
+    # 吃什么") shares just 喜欢 with this row after the alias rewrite, and
+    # frame-only matches are no longer evidence — that class was ~80% wrong on
+    # 266 real user turns (docs/memory-personality-audit-2026-09-10.md §13).
+    results = store.search_memories("我喜欢吃草莓蛋糕吗", character_id="monika", limit=5)
     assert results
     assert results[0]["content"] == "用户最喜欢草莓蛋糕"
     assert results[0]["score"] > 0

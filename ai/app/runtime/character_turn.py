@@ -121,6 +121,10 @@ class CharacterTurn:
     warnings: list[str] = field(default_factory=list)
     metrics: dict[str, float] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)
+    # Monotonic origin for latency milestones. Runtime.handle_turn overwrites
+    # this with the perf_counter taken before the turn lock so "text_ready" and
+    # "tts_first_clip" are measured from the same instant as e2e_latency_ms.
+    started_at: float = field(default_factory=time.perf_counter)
     event: Event = field(init=False)
     session_id: str = ""
     telemetry: Any = None
@@ -147,11 +151,26 @@ class CharacterTurn:
     status_message: str = ""
     status_callback: Any = None
     confirmation_callback: Any = None
+    # Incremental delivery state (app.runtime.turn_stream.TurnStream). None when
+    # the transport did not ask for live delivery, e.g. CLI or proactive turns.
+    stream: Any = None
 
     def __post_init__(self) -> None:
         self.event = self.input.to_event()
         if self.input.origin is TurnOrigin.INITIATIVE:
             self.initiative = dict(self.input.metadata.get("initiative", {}))
+
+    def mark(self, name: str) -> float:
+        """Record one latency milestone as ``<name>_ms`` from ``started_at``.
+
+        Milestones answer "when did the user first have something?" without
+        touching the per-step ``*_ms`` map the flight recorder accumulates:
+        ``text_ready`` is the moment the final reply text exists, and
+        ``tts_first_clip`` the moment the first audio clip is available.
+        """
+        elapsed = (time.perf_counter() - self.started_at) * 1000.0
+        self.metrics[f"{name}_ms"] = elapsed
+        return elapsed
 
     @property
     def input_origin(self) -> str:

@@ -38,7 +38,7 @@
   "asr": {
     "display_name": "语音识别", "category": "voice", "startup_priority": 120,
     "host": "127.0.0.1", "port": 19201, "fallback_ports": [19301, 19401], "dynamic_port": true, "health": "/health", "timeout": 120,
-    "readiness": true, "depends_on": ["tts"], "profiles": ["backend", "electron", "full"], "failure_policy": "isolate",
+    "readiness": true, "profiles": ["backend", "electron", "full"], "failure_policy": "isolate",
     "env": {"ASR_MODEL_DIR": "{root}/models/asr/Qwen3-ASR-0.6B"},
     "command": {"module": "app.modules.asr.api", "args": ["--host", "{host}", "--port", "{port}"]}
   },

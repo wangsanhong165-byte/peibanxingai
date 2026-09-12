@@ -241,6 +241,7 @@ def build_capability_view(
     tools: list[dict[str, Any]],
     *,
     recent_use: dict[str, str] | None = None,
+    auto_approve: bool = False,
 ) -> dict[str, Any]:
     recent_use = recent_use or {}
     items = []
@@ -251,11 +252,13 @@ def build_capability_view(
             "name": name,
             "description": _short_text(tool.get("description")),
             "status": "available" if tool.get("enabled", True) else "disabled",
-            "permission": "automatic" if risk == "read_only" else "ask",
+            "permission": (
+                "automatic" if risk == "read_only" or auto_approve else "ask"
+            ),
             "recentlyUsedAt": recent_use.get(name),
             "allowedProactively": bool(tool.get("allowed_in_initiative", False)),
         })
-    return {"items": items}
+    return {"items": items, "autoApprove": bool(auto_approve)}
 
 
 def parse_memory_ref(value: str) -> int:

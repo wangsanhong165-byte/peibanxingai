@@ -67,14 +67,16 @@ test('overlapping action steps compose into one continuous parameter track', () 
   const anticipation = sampleMotionKeyframes(preset.keyframes, 70)
   const trackKeys = preset.keyframes.map(frame => `${frame.parameter}:${frame.time}`)
 
-  assert.equal(peak['body.y'], 6)
-  assert.equal(peak['head.y'], 3)
-  assert.ok(Math.abs(anticipation['body.y'] + 0.48) < 1e-9)
-  // lag lock: at the anticipation instant the head has barely left baseline
-  // (<10% of its peak) — torso moves first, head follows.
+  assert.equal(peak['head.y'], 4.5)
+  assert.equal(peak['body.y'], 1.5)
+  // 2026-09-07 budget re-allocation: lean is HEAD-led now (body.y dead
+  // channel) — head moves first, torso is the small residual.
+  assert.equal(anticipation['head.y'], -0.36)
+  // body.y at the anticipation instant: tiny rise (Hermite smooth start),
+  // far from its peak — torso lags the head-led move.
   assert.ok(
-    Math.abs(anticipation['head.y']) < peak['head.y'] * 0.1,
-    `head lag broken: ${anticipation['head.y']}`,
+    anticipation['body.y'] > 0 && anticipation['body.y'] < peak['body.y'] * 0.15,
+    `body.y anticipation ${anticipation['body.y']} unexpected`,
   )
   assert.equal(new Set(trackKeys).size, trackKeys.length)
 })
@@ -150,7 +152,10 @@ test('shirone tail coupling remains part of the body channel instead of seizing 
     priority: 50,
   }), true)
 
-  assert.deepEqual(arbiter.getActiveChannels().sort(), ['body', 'head'])
+  // 2026-09-08 axis-calibration rewire: ear.front/back is a calibrated-VISIBLE
+  // emotional channel, so tilts carry an intentional accessory accent (ear
+  // fold/perk); tail.z stays out of the motion channel (physics chain owns it).
+  assert.deepEqual(arbiter.getActiveChannels().sort(), ['accessory', 'body', 'head'])
 })
 
 test('model-authored logical timelines allow staggered multi-channel gestures without renderer IDs', () => {

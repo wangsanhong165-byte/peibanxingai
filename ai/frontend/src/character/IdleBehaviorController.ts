@@ -21,6 +21,9 @@ export interface IdleBehaviorSnapshot {
   eyeY: number
   bodyX: number
   bodyY: number
+  /** 深睡抽动的耳通道分量（度，logical 直通不乘 expressive gain）。0 = 无。 */
+  earLeftForward: number
+  earRightForward: number
   eyeClose: number
   /** 2026-09-05 long-idle drowsiness: 0 awake, 1 asleep (see configureSleep). */
   sleepAmount: number
@@ -59,12 +62,26 @@ export class IdleBehaviorController {
   // Two-stage eyelids (真机反馈：慢慢闭眼没必要): drowsy eases to a half-closed
   // 酝酿 hold, then the asleep moment CLOSES directly (fast rate).
   private _lidAmount = 0
+  // 睡姿侧向：从 style seed 派生（50/50），setMotionStyle 时重推——
+  // 同 seed 的轨迹必须可复现（审计脚本与场景测试都依赖这一点）。
   private _sleepSide = createSeededRandom(deriveMotionSeed(this._style.seed, 9))() < 0.5 ? -1 : 1
   private _drowsyAfterSec = 150
   private _asleepAfterSec = 240
+  // ── 深睡生命信号（真机反馈"睡着像死了一样"）────────────────────────
+  // 睡着不等于断电：深睡期保留三类不自主微动——猫耳抽动（shirone 的
+  // 表情主通道）、头部深移、体重微移。与动作池无关（动作池在 sleep≥0.5
+  // 已被门控），走独立的种子随机调度 + sin(π·t) 平滑包络（端点零速，
+  // 不产生快抖），只在 sleep>0.65 的深睡段倒数。
+  private _twitchRng = createSeededRandom(deriveMotionSeed(this._style.seed, 11))
+  private _twitchCountdown = 5
+  private _twitchType: 'ear' | 'head' | 'body' | null = null
+  private _twitchSide = 1
+  private _twitchElapsed = 0
+  private _twitchDuration = 0
+  private _twitchAmp = 0
   private _snapshot: IdleBehaviorSnapshot = {
     headX: 0, headY: 0, headZ: 0, eyeX: 0, eyeY: 0,
-    bodyX: 0, bodyY: 0, eyeClose: 0,
+    bodyX: 0, bodyY: 0, earLeftForward: 0, earRightForward: 0, eyeClose: 0,
     sleepAmount: 0,
     activeAction: null, actionProgress: 0,
     energy: 0.22, transitionProgress: 0,
@@ -83,6 +100,9 @@ export class IdleBehaviorController {
     this._sleepAmount = 0
     this._actionClock = 0
     this._lidAmount = 0
+    this._twitchType = null
+    this._twitchCountdown = 5
+    this._twitchElapsed = 0
     this._snapshot.transitionProgress = 0
     this._bodySway.reset(deriveMotionSeed(this._style.seed, 5))
   }
@@ -94,6 +114,8 @@ export class IdleBehaviorController {
   ): void {
     this._style = resolveMotionStyle(options)
     this._phase = createSeededRandom(deriveMotionSeed(this._style.seed, 7))() * Math.PI * 2
+    this._twitchRng = createSeededRandom(deriveMotionSeed(this._style.seed, 11))
+    this._sleepSide = createSeededRandom(deriveMotionSeed(this._style.seed, 9))() < 0.5 ? -1 : 1
     this._personality = personality
     this._capabilities = capabilities
     this._actions = new IdleActionScheduler(
@@ -231,19 +253,29 @@ export class IdleBehaviorController {
     // the chest dial). Eyelids reach FULL close at sleep=1 (was 0.94 — a
     // light slit the user flagged).
     const sleepQuiet = 1 - 0.7 * sleep
+    // 深睡生命信号：不自主抽动（耳/头/身）+ 头部微漂移（呼吸托着头的
+    // 沉降感，±0.3°、周期 ~25-30s）。加在权重抑制之后，不被睡意压没。
+    const twitch = this.updateSleepTwitch(dt, sleep)
+    const driftX = Math.sin(seconds * 0.27 + this._phase * 1.7) * 0.3 * sleep
+    const driftZ = Math.sin(seconds * 0.21 + this._phase * 2.3) * 0.3 * sleep
     this._snapshot = {
-      headX: (sway.headX * sleepQuiet + action.headX + Math.sin(seconds * 0.29 + this._phase) * amplitude.headX * microGain) * headWeight,
+      headX: (sway.headX * sleepQuiet + action.headX + Math.sin(seconds * 0.29 + this._phase) * amplitude.headX * microGain) * headWeight
+        + driftX + twitch.headX,
       headY: (sway.headY * sleepQuiet + action.headY + Math.sin(seconds * 0.21 + 1.2) * amplitude.headY * microGain) * headWeight
         - 4.5 * sleep,
       headZ: (sway.headZ * sleepQuiet + action.headZ + Math.sin(seconds * 0.17 + 0.4) * amplitude.headZ * microGain) * headWeight
-        + this._sleepSide * 7 * sleep,
+        + this._sleepSide * 7 * sleep + driftZ + twitch.headZ,
       eyeX: (Math.sin(seconds * 0.13 + 2.1) * amplitude.eyeX * microGain + action.eyeX) * gazeWeight * (1 - sleep),
       eyeY: (Math.sin(seconds * 0.09 + 0.8) * amplitude.eyeY * microGain + action.eyeY) * gazeWeight * (1 - sleep),
-      bodyX: (sway.bodyX * sleepQuiet + action.bodyX) * bodyWeight,
+      bodyX: (sway.bodyX * sleepQuiet + action.bodyX) * bodyWeight + twitch.bodyX,
       // 真机反馈"睡着像死了一样"：睡眠呼吸必须可见——body.y 以 5.7s 睡眠
       // 周期（呼吸拨盘同步）缓慢起伏，均匀规律，加在抑制之后保持幅度。
+      // 幅度 0.42：×1.4×1.34 输出增益后谷底 ≈ -0.79，保持在 -0.9 前倾线内
+      // （0.5 时实测 -0.928 越线——呼吸不能以整体前倾的形式漏出去）。
       bodyY: (sway.bodyY * sleepQuiet + action.bodyY) * bodyWeight
-        + Math.sin(seconds * 1.1) * 0.5 * sleep,
+        + Math.sin(seconds * 1.1) * 0.42 * sleep,
+      earLeftForward: twitch.earLeft,
+      earRightForward: twitch.earRight,
       eyeClose: Math.max(action.eyeClose * gazeWeight, this._lidAmount),
       sleepAmount: sleep,
       activeAction: actionState.activeAction,
@@ -251,6 +283,54 @@ export class IdleBehaviorController {
       energy: 0.22 * weight * (1 - 0.5 * sleep) * residueEnergyScale(this._residueProfile),
       transitionProgress: weight,
     }
+  }
+
+  /**
+   * 深睡不自主抽动调度：sleep>0.65 时每 6-16s 触发一次，三类二选一——
+   * 耳抽动（快，0.5s，3.5-6°）、头部深移（1.6s，≤1.3°）、体重微移
+   * （2.2s，≤0.9°）。sin(π·t) 包络端点零速；清醒时既不触发也不倒数，
+   * 进行中的一段自然播完（≤2.2s，醒来淡化速率 2.6/s，不构成可见残留）。
+   */
+  private updateSleepTwitch(
+    dt: number,
+    sleep: number,
+  ): { earLeft: number; earRight: number; headX: number; headZ: number; bodyX: number } {
+    const result = { earLeft: 0, earRight: 0, headX: 0, headZ: 0, bodyX: 0 }
+    if (sleep > 0.65 && this._twitchCountdown <= 0 && this._twitchType === null) {
+      const roll = this._twitchRng()
+      this._twitchType = roll < 0.5 ? 'ear' : roll < 0.78 ? 'head' : 'body'
+      this._twitchSide = this._twitchRng() < 0.5 ? -1 : 1
+      this._twitchElapsed = 0
+      this._twitchDuration = this._twitchType === 'ear'
+        ? 0.5
+        : this._twitchType === 'head' ? 1.6 : 2.2
+      this._twitchAmp = this._twitchType === 'ear'
+        ? 3.5 + this._twitchRng() * 2.5
+        : this._twitchType === 'head'
+          ? 0.7 + this._twitchRng() * 0.6
+          : 0.5 + this._twitchRng() * 0.4
+    }
+    if (this._twitchType !== null) {
+      this._twitchElapsed += dt
+      const progress = Math.min(1, this._twitchElapsed / this._twitchDuration)
+      const envelope = Math.sin(Math.PI * progress)
+      if (this._twitchType === 'ear') {
+        if (this._twitchSide < 0) result.earLeft = this._twitchAmp * envelope
+        else result.earRight = this._twitchAmp * envelope
+      } else if (this._twitchType === 'head') {
+        result.headX = this._twitchAmp * envelope * 0.8
+        result.headZ = this._twitchAmp * envelope * this._twitchSide
+      } else {
+        result.bodyX = this._twitchAmp * envelope * this._twitchSide
+      }
+      if (progress >= 1) {
+        this._twitchType = null
+        this._twitchCountdown = 6 + this._twitchRng() * 10
+      }
+    } else if (sleep > 0.65) {
+      this._twitchCountdown -= dt
+    }
+    return result
   }
 
   getSnapshot(): IdleBehaviorSnapshot { return { ...this._snapshot } }

@@ -1,0 +1,38 @@
+# Runtime replay quality gate — declared thresholds, one place.
+#
+# Why this file exists: the gate used to require --max-p95-latency-ms /
+# --max-repeat-rate / --min-persona-score on every invocation, and nothing in the
+# repo referenced it, so in practice nobody ran it. Declaring the thresholds here
+# makes `python scripts/run_quality_gate.py` a complete check.
+#
+# Changing a threshold is a decision: raise it deliberately and write the reason
+# below, never silently.
+#
+# Baselines measured 2026-09-12 (5 scenarios, real runtime, real LLM, sandboxed
+# memory DB; see docs/memory-personality-audit-2026-09-10.md §20):
+#   p95_latency_ms   14626 / 25422 / 30973 across three runs — the spread is the
+#                    TTS service: 14.6 s was measured while the stack was DOWN
+#                    (tts.failed, audio skipped), 25-31 s with TTS up and a cold
+#                    first turn (first turn: Decision ~5-15 s, TTS ~11 s; later
+#                    turns 5-13 s). Treat 25-31 s as the real baseline.
+#   reply_exact_repeat_rate   0.0
+#   emotion_repeat_rate       0.6-0.8   (not gated: 5 scenario types, one tone)
+#   behavior_repeat_rate      0.6-0.8   (not gated)
+#   error_count               0
+#
+# persona_score is now MEASURED (rubric LLM, temperature 0). Before the fix it was
+# the scenario file's own declared value echoed back, which made this gate unable
+# to fail. Judge calibration (scripts/calibrate_persona_judge.py, 2026-09-12):
+#   real in-character replies   n=5  mean 5.00  min 5.0
+#   deliberately broken replies n=7  mean 1.86  max 3.0   -> separates
+# The judge is a BREAKAGE DETECTOR, not a fine grader (it does not split 4s from
+# 5s), so min_persona_score sits between the two groups: 3.5.
+# Re-run calibrate_persona_judge.py after any judge-prompt or model change.
+
+max_p95_latency_ms: 45000
+max_repeat_rate: 0.2
+min_persona_score: 3.5
+
+# Refuse to pass when persona_score is not actually measured (a run without
+# --judge reports persona_source: declared-only). Set false only for dev runs.
+require_measured_persona: true

@@ -225,6 +225,68 @@ def _wav_duration_ms(data: bytes) -> int:
         return 0
 
 
+def _measured_clip_duration(seg: dict, clip: bytes) -> int:
+    """Record a clip's real length on its segment; return it (0 = unknown)."""
+    duration = _wav_duration_ms(clip)
+    if duration > 0:
+        seg["durationMs"] = duration
+    return duration
+
+
+def _record_single_clip_duration(ctx: CharacterTurn, clip: bytes) -> None:
+    """Give the one spoken segment its measured length when one exists."""
+    spoken = [
+        seg for seg in ctx.segments
+        if isinstance(seg, dict) and str(seg.get("text", "")).strip()
+    ]
+    if len(spoken) == 1:
+        _measured_clip_duration(spoken[0], clip)
+
+
+def _estimate_pending_durations(spoken: list[dict], first_duration_ms: int) -> None:
+    """Fill unmeasured spoken segments with a self-calibrated estimate.
+
+    The frontend only keeps its real-clip cue timeline when *every* staged
+    segment carries a numeric ``durationMs``; bare segments make it space cues
+    proportionally and fire the next segment's expression inside the current
+    clip. Scaling from the clip just measured keeps that timeline within a few
+    percent, and each clip's real start re-anchors the rest anyway.
+    """
+    if not spoken or first_duration_ms <= 0:
+        return
+    first_chars = len(str(spoken[0].get("text", "")).strip())
+    if first_chars <= 0:
+        return
+    per_char = first_duration_ms / first_chars
+    for seg in spoken[1:]:
+        current = seg.get("durationMs")
+        if isinstance(current, (int, float)) and current > 0:
+            continue
+        text = str(seg.get("text", "")).strip()
+        if not text:
+            continue
+        seg["durationMs"] = max(300, int(round(len(text) * per_char)))
+
+
+async def _stream_intent(ctx: CharacterTurn) -> None:
+    """Publish the performance intent before any audio can decode."""
+    stream = getattr(ctx, "stream", None)
+    if stream is not None:
+        await stream.push_intent(ctx)
+
+
+async def _stream_clip(ctx: CharacterTurn, index: int, clip: bytes) -> None:
+    """Publish one synthesized clip so playback can start before the rest."""
+    stream = getattr(ctx, "stream", None)
+    if stream is not None:
+        await stream.push_audio_clip(ctx, index, clip)
+
+
+def _streamed_clip_count(ctx: CharacterTurn) -> int:
+    stream = getattr(ctx, "stream", None)
+    return len(getattr(stream, "audio_sequences", ()) or ())
+
+
 class TTSStep(Step):
     """Synthesize speech from the reply text with character voice config.
 
@@ -253,13 +315,20 @@ class TTSStep(Step):
                 audio = await self.tts.synthesize(ctx.reply_text, **voice_kwargs)
                 if audio:
                     ctx.audio = audio
+                    ctx.mark("tts_first_clip")
+                    _record_single_clip_duration(ctx, audio)
+                    # Intent first (the frontend keeps it dormant until real
+                    # playback starts), then the clip: the user hears the answer
+                    # instead of waiting for persistence and renderer handoff.
+                    await _stream_intent(ctx)
+                    await _stream_clip(ctx, 0, audio)
         except Exception as exc:
             logger.warning("TTS unavailable (%s), continuing without audio", exc)
             ctx.audio = b""
             ctx.warnings.append(f"tts.failed:{exc}")
 
     async def _run_segmented(self, ctx: CharacterTurn, voice_kwargs: dict) -> None:
-        """Synthesize each semantic segment separately and record real durations."""
+        """Synthesize each semantic segment separately and deliver as it lands."""
         overrides = _emotion_param_overrides(ctx)
         spoken = [
             seg for seg in ctx.segments
@@ -272,8 +341,20 @@ class TTSStep(Step):
             # happy line with pout's temperature/speed.
             clip_kwargs = _kwargs_for_emotion(voice_kwargs, overrides, str(seg.get("emotion") or ctx.emotion or "neutral"))
             clip = await self.tts.synthesize(str(seg.get("text", "")), **clip_kwargs)
-            if clip:
-                clips.append(clip)
+            if not clip:
+                continue
+            clips.append(clip)
+            index = len(clips) - 1
+            first = index == 0
+            if first:
+                # First playable audio of the turn — the milestone that
+                # per-segment streaming delivery is measured against.
+                ctx.mark("tts_first_clip")
+            duration = _measured_clip_duration(seg, clip)
+            if first:
+                _estimate_pending_durations(spoken, duration)
+                await _stream_intent(ctx)
+            await _stream_clip(ctx, index, clip)
         if not clips:
             # Every clip came back empty (no exception raised): retry once as a
             # single synthesis, then surface the failure instead of finishing
@@ -294,6 +375,13 @@ class TTSStep(Step):
                 "Segmented TTS incomplete (%d/%d), falling back to single clip",
                 len(clips), len(spoken),
             )
+            if _streamed_clip_count(ctx):
+                # Clips are already on the client: a whole-reply retry would
+                # make the user hear the opening twice. Keep what was heard and
+                # let the complete reply text stand on screen instead.
+                ctx.audio = b""
+                ctx.warnings.append("tts.segmented_incomplete_after_stream")
+                return
             ctx.audio = await self.tts.synthesize(ctx.reply_text, **voice_kwargs) or b""
             if not ctx.audio:
                 ctx.warnings.append("tts.failed:fallback synthesis returned empty audio")

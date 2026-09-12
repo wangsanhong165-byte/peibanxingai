@@ -29,6 +29,19 @@ _PROTOCOL_OBJECT_START = re.compile(
 _FINAL_REPLY_FIELD = re.compile(r'"final_reply"\s*:\s*', re.IGNORECASE)
 
 
+def _pull_delta(generator):
+    """Pull one item from a sync generator without leaking StopIteration.
+
+    ``run_in_executor`` cannot carry a StopIteration (asyncio raises
+    "StopIteration interacts badly with generators" instead), so the generator's
+    return value travels back as a tagged tuple.
+    """
+    try:
+        return "delta", next(generator)
+    except StopIteration as stop:
+        return "done", stop.value
+
+
 def _extract_structured_output(content: str) -> dict[str, Any] | None:
     """Find one protocol object without treating arbitrary inline JSON as a reply.
 
@@ -214,6 +227,26 @@ class OpenAILLMProvider(LLMInterface):
             clean.append({**message, "content": kept})
         return clean
 
+    def _resolve_generation_settings(self, kwargs: dict) -> tuple[int | None, str | None, float]:
+        """Shared request settings for the non-streamed and streamed calls."""
+        max_tokens = kwargs.get("max_tokens")
+        if max_tokens is None:
+            # Per-provider value wins; fall back to env (also handles providers
+            # instantiated via object.__new__ in tests, which have no attrs).
+            configured = getattr(self, "_max_tokens", None)
+            if configured is not None:
+                max_tokens = int(configured)
+            else:
+                raw = os.environ.get("LLM_MAX_TOKENS", "")
+                max_tokens = int(raw) if raw.isdigit() else _DEFAULT_MAX_TOKENS
+        reasoning_effort = (
+            getattr(self, "_reasoning_effort", None)
+            or os.environ.get("LLM_REASONING_EFFORT")
+            or None
+        )
+        temperature = kwargs.get("temperature", getattr(self, "_temperature", 0.3))
+        return max_tokens, reasoning_effort, temperature
+
     async def generate(
         self,
         messages: list,
@@ -234,22 +267,7 @@ class OpenAILLMProvider(LLMInterface):
         messages = self._strip_images_when_disabled(
             list(messages), bool(getattr(self._adapter, "vision_enabled", True))
         )
-        max_tokens = kwargs.get("max_tokens")
-        if max_tokens is None:
-            # Per-provider value wins; fall back to env (also handles providers
-            # instantiated via object.__new__ in tests, which have no attrs).
-            configured = getattr(self, "_max_tokens", None)
-            if configured is not None:
-                max_tokens = int(configured)
-            else:
-                raw = os.environ.get("LLM_MAX_TOKENS", "")
-                max_tokens = int(raw) if raw.isdigit() else _DEFAULT_MAX_TOKENS
-        reasoning_effort = (
-            getattr(self, "_reasoning_effort", None)
-            or os.environ.get("LLM_REASONING_EFFORT")
-            or None
-        )
-        temperature = kwargs.get("temperature", getattr(self, "_temperature", 0.3))
+        max_tokens, reasoning_effort, temperature = self._resolve_generation_settings(kwargs)
         result = await asyncio.to_thread(
             self._adapter.generate,
             messages,
@@ -261,6 +279,45 @@ class OpenAILLMProvider(LLMInterface):
         )
 
         return self._normalize(result, messages)
+
+    async def stream_chat(
+        self,
+        messages: list,
+        tools: list[dict] | None = None,
+        **kwargs,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Stream one completion and end with the canonical LLMResponse.
+
+        Yields ``{"delta": text}`` for each content delta, then a single
+        ``{"done": True, "response": LLMResponse}``. The request is built to
+        match :meth:`generate` exactly (tools, JSON response format, reasoning
+        effort, token ceiling), so a streamed turn and a non-streamed turn see
+        the same model behaviour; only the arrival pattern differs.
+        """
+        self._refresh_active_route()
+        messages = self._strip_images_when_disabled(
+            list(messages), bool(getattr(self._adapter, "vision_enabled", True))
+        )
+        max_tokens, reasoning_effort, temperature = self._resolve_generation_settings(kwargs)
+        generator = self._adapter.stream_chat(
+            messages,
+            temperature=temperature,
+            tools=tools,
+            max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
+        )
+        loop = asyncio.get_running_loop()
+        while True:
+            # StopIteration must never cross a Future boundary: asyncio turns it
+            # into "StopIteration interacts badly with generators", which would
+            # look like a provider failure and silently cost a second full LLM
+            # call per turn. Pull through a helper that returns a sentinel.
+            kind, payload = await loop.run_in_executor(None, _pull_delta, generator)
+            if kind == "done":
+                result = payload if isinstance(payload, dict) else {}
+                yield {"done": True, "response": self._normalize(result, messages)}
+                return
+            yield {"delta": payload}
 
     def _normalize(
         self,

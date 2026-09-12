@@ -1,5 +1,10 @@
 import type { CharacterIntent } from '../CharacterBehaviorResolver.ts'
-import { BEHAVIOR_BEATS, emotionBeats } from './performance-recipes.ts'
+import type { MotionPrimitive } from '../MotionAction.ts'
+import { BEHAVIOR_BEATS, emotionBeats, MIRROR_BEAT } from './performance-recipes.ts'
+
+/** Same-emotion beats within this window must not reuse the last rotation
+ *  start (2026-09-08 variety rewire A). Beyond it the hash rules alone. */
+const ROTATION_MEMORY_MS = 240_000
 
 export interface PerformanceDirectorOptions {
   audioWaitMs?: number
@@ -52,6 +57,10 @@ export class PerformanceDirector {
   private cues: ScheduledCue[] = []
   private emittedCueCount = 0
   private readonly recentGestures = new Map<string, number>()
+  /** Per behavior|emotion rotation memory for local choreography (variety
+   *  rewire A): last rotation start + when it played, so consecutive
+   *  same-mood turns rotate the beat order instead of replaying it. */
+  private readonly beatRotation = new Map<string, { start: number; at: number }>()
   /** Expressed-mood pacing state (see emotionHoldMs); null until a turn's first cue. */
   private lastEmotion: string | null = null
   private lastEmotionChangeAt = -Infinity
@@ -183,6 +192,7 @@ export class PerformanceDirector {
     this.cues = []
     this.emittedCueCount = 0
     this.recentGestures.clear()
+    this.beatRotation.clear()
     this.lastEmotion = null
     this.lastEmotionChangeAt = -Infinity
   }
@@ -197,7 +207,7 @@ export class PerformanceDirector {
       const accepted = this.suppressRepeatedGesture(scheduled.intent, timestamp)
       // A repeated LLM gesture may be removed, but speech must never become
       // visually silent: deterministic local choreography remains available.
-      due.push(withLocalSemanticChoreography(this.holdEmotion(accepted, timestamp)))
+      due.push(withLocalSemanticChoreography(this.holdEmotion(accepted, timestamp), this.beatRotation, timestamp))
     }
     return due
   }
@@ -319,14 +329,28 @@ function motionSignature(value: unknown): string {
   }).filter(Boolean).join('|')
 }
 
-function withLocalSemanticChoreography(intent: CharacterIntent): CharacterIntent {
+function withLocalSemanticChoreography(
+  intent: CharacterIntent,
+  rotation: Map<string, { start: number; at: number }>,
+  timestamp: number,
+): CharacterIntent {
   if (!intent.behavior || ['idle', 'listen'].includes(intent.behavior)) return intent
   const emotion = (intent.emotion || 'neutral').toLowerCase()
   const behavior = intent.behavior.toLowerCase()
   const candidates = BEHAVIOR_BEATS[behavior] ?? emotionBeats(emotion) ?? emotionBeats('neutral') ?? []
   const hash = [...(intent.turnId || emotion)]
     .reduce((value, character) => ((value * 31) + character.charCodeAt(0)) >>> 0, 7)
-  const ordered = candidates.map((_, index) => candidates[(index + hash) % candidates.length])
+  // A — cross-turn rotation memory: consecutive same behavior|emotion beats
+  // must not reuse the last rotation start (the old pure turnId hash let
+  // back-to-back turns replay the identical family order).
+  const rotationKey = `${behavior}|${emotion}`
+  const lastRotation = rotation.get(rotationKey)
+  let start = hash % candidates.length
+  if (lastRotation !== undefined && timestamp - lastRotation.at < ROTATION_MEMORY_MS && lastRotation.start === start) {
+    start = (start + 1 + ((hash >>> 5) % Math.max(1, candidates.length - 1))) % candidates.length
+  }
+  rotation.set(rotationKey, { start, at: timestamp })
+  const ordered = candidates.map((_, index) => candidates[(index + start) % candidates.length])
   const durationMs = Math.round(clamp(intent.durationMs ?? 1_800, 600, 30_000))
   const beatCount = durationMs >= 5_500 ? 3 : durationMs >= 1_800 ? 2 : 1
   // Jitter the beat positions off the fixed [0.06,0.42,0.72] grid with the
@@ -339,10 +363,16 @@ function withLocalSemanticChoreography(intent: CharacterIntent): CharacterIntent
     const wobble = (((hash >>> (index * 3)) & 1) === 1 ? 0.07 : -0.07) * (last ? 0.4 : 1)
     return clamp(fraction + wobble, last ? 0.62 : 0.04, 0.85)
   }).sort((left, right) => left - right)
+  // 2026-09-08 calibration follow-up: the redesigned primitive peaks were
+  // validated at FULL probe amplitude, but co-speech beats multiplied them
+  // down to 0.34-0.76 — a 13.5deg tilt played as ~5deg (invisible at window
+  // size; 真机 turn 你喜欢吃什么 read as "no motion"). Floor the beat intensity
+  // at 0.62 so speech gestures keep ≥60% of the calibrated peaks. Expression
+  // and idle layers keep their own scales.
   const baseIntensity = clamp(
-    (intent.intensity ?? 0.5) * 0.5 + (intent.energy ?? 0.5) * 0.24,
-    0.34,
-    0.76,
+    (intent.intensity ?? 0.5) * 0.55 + (intent.energy ?? 0.5) * 0.4,
+    0.62,
+    0.92,
   )
   let sourceSteps = [...(intent.motionPlan?.steps ?? [])]
     .sort((left, right) => left.atMs - right.atMs)
@@ -355,8 +385,25 @@ function withLocalSemanticChoreography(intent: CharacterIntent): CharacterIntent
   if (sourceSteps.length >= beatCount && (sourceSteps.at(-1)?.atMs ?? 0) < durationMs * 0.48) {
     sourceSteps = sourceSteps.slice(0, Math.max(0, beatCount - 1))
   }
+  // B — subset sampling: skip occupied candidates AND mirror twins of anything
+  // already in the plan (one axis, one direction per segment — the 09-07 flip
+  // lesson). Second pass relaxes the mirror rule rather than under-filling a
+  // long line.
   const occupied = new Set(sourceSteps.map(step => step.primitive))
+  const blockedByMirror = new Set(
+    [...occupied].map(primitive => MIRROR_BEAT[primitive]).filter(Boolean),
+  )
   const missingCount = Math.max(0, beatCount - sourceSteps.length)
+  const picked: MotionPrimitive[] = []
+  for (const allowMirrors of [false, true]) {
+    for (const candidate of ordered) {
+      if (picked.length >= missingCount) break
+      if (picked.includes(candidate) || occupied.has(candidate)) continue
+      if (!allowMirrors && blockedByMirror.has(candidate)) continue
+      picked.push(candidate)
+    }
+    if (picked.length >= missingCount) break
+  }
   const supplementalFractions = fractions
     .filter(fraction => !sourceSteps.some(step =>
       Math.abs(step.atMs - durationMs * fraction) <= durationMs * 0.14))
@@ -366,15 +413,19 @@ function withLocalSemanticChoreography(intent: CharacterIntent): CharacterIntent
   const steps = supplementalFractions.map((fraction, index) => {
     const atMs = Math.round(durationMs * fraction)
     const available = Math.max(120, durationMs - atMs)
-    const primitive = ordered.find(candidate => !occupied.has(candidate))
-      ?? ordered[index % ordered.length]
+    const primitive = picked[index]
+      ?? ordered.find(candidate => !occupied.has(candidate))
+      ?? ordered[index % Math.max(1, ordered.length)]
     occupied.add(primitive)
     return {
       atMs,
       durationMs: Math.round(Math.min(2_200, Math.max(900, durationMs * 0.18), available)),
       primitive,
+      // The 0.62 floor applies to the FINAL per-beat value — the beat-order
+      // (0.9/1/0.82) and hash-jitter multipliers below must not re-attenuate
+      // a calibrated-visible gesture back into invisibility.
       intensity: clamp(baseIntensity * (index === 0 ? 0.9 : index === 1 ? 1 : 0.82)
-        * (0.85 + (((hash >>> (index * 4)) & 7) / 7) * 0.3), 0, 1),
+        * (0.85 + (((hash >>> (index * 4)) & 7) / 7) * 0.3), 0.62, 0.92),
     }
   })
   return {

@@ -50,17 +50,19 @@ class ContextAssembler:
 
     @staticmethod
     def _observed_label(data: dict) -> str:
-        """Local “M月D日” for a memory item; "" when no usable timestamp.
+        """Local "M月D日 HH:MM" for a memory item; "" when no usable timestamp.
 
-        Dates are how the LLM tells a stale snapshot from a live fact — the
-        temporal source instructs it to re-anchor relative time against them.
+        Dates alone made same-day midnight turns indistinguishable from
+        afternoon ones — the model then greeted 凌晨 at 14:24 (2026-09-07
+        report). Hours are the cheapest fix: the label IS the model's clock
+        for that memory.
         """
         raw = str(data.get("observed_at") or data.get("updated_at") or "").strip()
         try:
             local = datetime.fromisoformat(raw).astimezone()
         except (ValueError, TypeError):
             return ""
-        return f"{local.month}月{local.day}日"
+        return f"{local.month}月{local.day}日 {local.strftime('%H:%M')}"
 
     @staticmethod
     def _preferences_from_memories(memories) -> tuple[list[str], list[str]]:

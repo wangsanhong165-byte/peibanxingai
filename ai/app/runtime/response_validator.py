@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.runtime.character_intent import BEHAVIORS, CharacterIntent
 
@@ -12,9 +12,46 @@ class ValidatedResponse:
     reply: str
     segments: list[dict]
     valid: bool = True
+    # Normalisations this call performed silently (unknown emotion → neutral,
+    # unknown/idle behavior → speak). `valid` says nothing about them, and the
+    # turn trace records only the RESULT, so without these an emotion or
+    # behavior the model actually emitted is indistinguishable from one it never
+    # did. Names are aggregated per call so the flight recorder's 20-warning cap
+    # cannot be crowded out by a long turn.
+    warnings: list[str] = field(default_factory=list)
 
 
 class ResponseValidator:
+    @staticmethod
+    def spoken_text(value: str) -> tuple[str, bool]:
+        """Public entry to the spoken-text sanitizer.
+
+        Streaming delivery must normalize each segment with exactly the rules
+        the post-stream validator applies, otherwise it would publish text that
+        is about to be rewritten.
+        """
+        return ResponseValidator._spoken_text(value)
+
+    @staticmethod
+    def _emotion_supported(emotion: str, accepted_emotions: set[str]) -> bool:
+        """Is this emotion renderable by the active model?
+
+        The 口是心非 compound ``surface>truth`` is a SUPPORTED form, not a typo:
+        the output protocol REQUIRES it for tsundere turns and
+        ``CharacterIntent.from_llm_segment`` splits it. Treating it as an unknown
+        emotion rewrote it to ``neutral`` before the interpreter could split it,
+        which is why ``leak`` never arrived from the model (measured 2026-09-12:
+        0 of 257 completed turns carried a compound emotion, while 70 turns of
+        dialogue were plainly 口是心非). Both halves must be real emotions.
+        """
+        if ">" in emotion:
+            surface, _, truth = emotion.partition(">")
+            return (
+                surface.strip() in accepted_emotions
+                and truth.strip() in accepted_emotions
+            )
+        return emotion in accepted_emotions
+
     def validate(
         self,
         reply: str,
@@ -37,6 +74,8 @@ class ResponseValidator:
         )
         normalized = []
         narrated_performance = reply_had_stage_direction
+        coerced_emotion = 0
+        coerced_behavior = 0
         for raw in segments or []:
             raw_text = str(raw.get("text", "")).strip()
             text, had_stage_direction = self._spoken_text(raw_text)
@@ -45,10 +84,12 @@ class ResponseValidator:
                 continue
             emotion = str(raw.get("emotion", "neutral")).lower()
             behavior = str(raw.get("behavior", "speak")).lower()
-            if emotion not in accepted_emotions:
+            if not self._emotion_supported(emotion, accepted_emotions):
                 emotion = "neutral"
+                coerced_emotion += 1
             if behavior not in BEHAVIORS or behavior == "idle":
                 behavior = "speak"
+                coerced_behavior += 1
             item = dict(raw)
             item.update({
                 "text": text,
@@ -90,8 +131,13 @@ class ResponseValidator:
             and not narrated_performance
             and bool(normalized or str(reply or "").strip())
         )
+        warnings: list[str] = []
+        if coerced_emotion:
+            warnings.append(f"emotion_coerced:{coerced_emotion}")
+        if coerced_behavior:
+            warnings.append(f"behavior_coerced:{coerced_behavior}")
         return ValidatedResponse(
-            str(reply or "").strip(), normalized, valid,
+            str(reply or "").strip(), normalized, valid, warnings,
         )
 
     @classmethod

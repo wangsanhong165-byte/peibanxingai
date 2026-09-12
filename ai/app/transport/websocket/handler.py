@@ -337,10 +337,23 @@ class RuntimeEventHandler:
 
             return await tool_confirmation_broker.request(notify, name, args, risk)
 
+        async def push_stream_events(events) -> None:
+            """Forward pipeline-time events (answer text, intent, clips) live.
+
+            Without this the client received nothing until the whole pipeline
+            (LLM + every TTS clip + persistence) had finished, so a 5 s answer
+            became a 12 s wait even though the text was ready at 5 s.
+            """
+            if self.send_event is None:
+                return
+            for event in events:
+                await self.send_event(event)
+
         turn: CharacterTurn = await self.runtime.handle_turn(
             turn_input,
             status_callback=report_status,
             confirmation_callback=confirm_tool,
+            event_sink=push_stream_events,
         )
         completion = emitter.emit_completion(turn)
         if self.send_event is not None:

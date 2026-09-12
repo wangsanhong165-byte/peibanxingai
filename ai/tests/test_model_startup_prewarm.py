@@ -39,15 +39,41 @@ def test_tts_exposes_real_synthesis_warmup_and_ready_state():
 
 
 def test_manifest_declares_memory_safe_gpu_service_order():
+    """Voice services resolve in GPU-safe order, and startup is concurrent.
+
+    History: this test used to assert `asr.depends_on == ["tts"]`, i.e. ASR waits
+    for TTS to be ready before it starts loading its own model. That gate was
+    removed deliberately (config/services.json, 2026-09-11) in favour of the
+    orchestrator's concurrent design — its own comment says services start
+    concurrently "gated on its own depends_on chain (model imports are CPU/IO
+    bound and mutually independent, so e.g. ASR loads while GSVI is still
+    loading…)".
+
+    Two reasons the removal is the better shape:
+      * `_wait_for_dependencies` wakes a dependent into the SAME
+        "dependency is not ready" failure when its dependency fails, so the old
+        gate meant a TTS failure also took ASR (and therefore voice input) down;
+      * it serialized the whole voice chain before ASR could even begin.
+
+    What must still hold is the resolved ORDER (which is what protects the GPU
+    from two big stacks being brought up out of sequence) and the readiness
+    flags the supervisor keys off. The residual risk — two GPU stacks loading at
+    once on an 8GB card — is real and is why the order assertion below is kept
+    strict; if cold starts start failing with commit-memory errors, that is the
+    signal to reconsider concurrency, not to drop this assertion.
+    """
     import json
     from app.lifecycle.manifest import ServiceManifest
 
     manifest = json.loads((ROOT / "config/services.json").read_text(encoding="utf-8"))
     assert manifest["tts"]["depends_on"] == ["gsvi"]
     assert "warmup" in manifest["tts"]
-    assert manifest["asr"]["depends_on"] == ["tts"]
     assert manifest["bridge"]["depends_on"] == ["llm"]
     assert manifest["gsvi"]["readiness"] is True
+    assert manifest["asr"]["readiness"] is True, (
+        "the supervisor needs ASR to report readiness; without it a failed "
+        "preload would look like a healthy service"
+    )
     assert manifest["gsvi"]["command"]["executable"] == "{python}"
     assert manifest["gsvi"]["env"]["PATH"].startswith("{python_dir};")
     ordered = [

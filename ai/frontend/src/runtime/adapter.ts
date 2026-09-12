@@ -1,5 +1,6 @@
 import { eventBus } from '../core/event-bus.ts'
 import { CommandBroker } from '../session/command-broker.ts'
+import { configureResidueRequest } from '../character/performance/ResidueIdleTint.ts'
 import {
   RuntimeClient,
   type AvatarOutboundEvent,
@@ -338,6 +339,11 @@ export class RuntimeAdapter {
     })
     this.broker = new CommandBroker(message =>
       this.client.sendCommand(message.action, message.params, message.requestId))
+    // 2026-09-05 通电：残留分类小模型的唯一运输口——idle 进入沿由
+    // ResidueIdleTint 节流触发 classify_residue（90s 间隔 + 500ms 超时 +
+    // fail-open），backend self-serve 最近轮次，前端不持对话记录。
+    configureResidueRequest(async (action, params) =>
+      this.broker.request(action, params ?? {}))
     this.unsubscribers = [
       eventBus.on('runtime:management.result', event => {
         this.broker.resolve(event.requestId, event.data)

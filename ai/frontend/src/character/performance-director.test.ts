@@ -152,17 +152,73 @@ test('speech gets duration-aware local choreography when the LLM omits motion', 
 
   assert.ok(expressive.motionPlan)
   assert.equal(expressive.motionPlan!.steps.length, 1)
-  assert.ok(expressive.motionPlan!.steps[0].intensity <= 0.55)
+  // 2026-09-08 calibration follow-up: beats used to attenuate to <=0.55 of
+  // the calibrated peaks and real turns read as "no motion" (真机 你喜欢
+  // 吃什么). The floor is now 0.62 — readability is governed by beat
+  // DURATION (>=850ms locks), not by amplitude suppression.
+  assert.ok(expressive.motionPlan!.steps[0].intensity >= 0.62)
+  assert.ok(expressive.motionPlan!.steps[0].intensity <= 0.92)
 
   now = 1_000
   director.stage({ ...base, turnId: 'turn-neutral', emotion: 'neutral' })
   director.onAudioUnavailable('turn-neutral')
   now = 1_300
   const neutralIntent = director.update()[0]
-  // Neutral speech still gets a gentle gesture so speaking never looks frozen.
+  // Neutral speech still gets a gesture so speaking never looks frozen.
   assert.ok(neutralIntent.motionPlan)
   assert.equal(neutralIntent.motionPlan!.steps.length, 1)
-  assert.ok(neutralIntent.motionPlan!.steps[0].intensity <= 0.55)
+  assert.ok(neutralIntent.motionPlan!.steps[0].intensity >= 0.62)
+})
+
+test('same-mood consecutive turns rotate the beat family instead of replaying it', () => {
+  let now = 0
+  const director = new PerformanceDirector(() => now)
+  director.stage({ ...base, turnId: 'turn-rot-a', emotion: 'playful' })
+  director.onAudioUnavailable('turn-rot-a')
+  now = 400
+  const first = director.update()[0]
+  const firstBeats = first!.motionPlan!.steps.map(step => step.primitive)
+
+  now = 900
+  director.stage({ ...base, turnId: 'turn-rot-b', emotion: 'playful' })
+  director.onAudioUnavailable('turn-rot-b')
+  now = 1_300
+  const second = director.update()[0]
+  const secondBeats = second!.motionPlan!.steps.map(step => step.primitive)
+
+  // 2026-09-08 variety rewire A: rotation memory — the second turn's lead
+  // beat must differ from the first turn's lead beat (the old pure turnId
+  // hash let back-to-back same-mood turns replay the identical family).
+  assert.notEqual(secondBeats[0], firstBeats[0])
+})
+
+test('mirror twins never share one co-speech plan (同轴不翻转)', () => {
+  const MIRROR: Record<string, string> = {
+    tilt_left: 'tilt_right', tilt_right: 'tilt_left',
+    look_left: 'look_right', look_right: 'look_left',
+    lean_forward: 'lean_back', lean_back: 'lean_forward',
+  }
+  let now = 0
+  const director = new PerformanceDirector(() => now)
+  // playful's pool deliberately holds both tilt directions — the sampler
+  // must still keep one direction per plan across many consecutive turns.
+  for (let index = 0; index < 12; index += 1) {
+    const turnId = `mirror-${index}`
+    director.stage({ ...base, turnId, emotion: 'playful' })
+    director.onAudioUnavailable(turnId)
+    now += 30_000
+    const cue = director.update()[0]
+    const primitives = cue.motionPlan!.steps.map(step => step.primitive as string)
+    for (const primitive of primitives) {
+      const twin = MIRROR[primitive]
+      if (twin) {
+        assert.equal(
+          primitives.includes(twin), false,
+          `${primitive} and ${twin} shared plan ${turnId}`,
+        )
+      }
+    }
+  }
 })
 
 test('ordinary decoded speech receives a second conversational beat before it becomes a monologue', () => {

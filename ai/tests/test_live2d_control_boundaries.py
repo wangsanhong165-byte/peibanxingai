@@ -581,9 +581,13 @@ def test_facs_vocabulary_is_model_independent_and_composable():
         "bodyY",
     ):
         assert channel in facs
-    assert "addFACS" in facs
-    assert "scaleFACS" in facs
+    # 2026-09-07: the 返璞归真 convergence removed the addFACS/scaleFACS
+    # layer-summing helpers (composition now happens at the single-writer
+    # ambient engine); the pin follows the surviving contract — VAD mapping,
+    # the logical-face projection, and the neutral reset.
     assert "facsFromVAD" in facs
+    assert "logicalFaceFromFACS" in facs
+    assert "neutralFACS" in facs
     assert "Param" not in facs
 
 
@@ -886,6 +890,20 @@ def test_idle_and_speech_share_one_smooth_activity_pose():
     # release direction after activity switches).
     assert "this.current = approachPose(this.current, target, delta, handoff)" in source
 
+
+def test_ambient_engine_is_a_single_writer_body_layer():
+    """2026-09-05 返璞归真 contract: the engine owns ONE body track per
+    activity plus a static emotion bias — no layered channel summing."""
+    source = (
+        ROOT / "frontend/src/character/performance/AmbientPerformanceEngine.ts"
+    ).read_text(encoding="utf-8")
+    assert "semanticPostureFromVAD" not in source
+    assert "emotionPostureAt" not in source
+    assert "body.y2" not in source
+    assert "body.z2" not in source
+    assert "emotionPose" not in source
+    # the bias port stays: emotion colors the pose through the static set
+    assert "emotionPosture(" in source
 
 def test_pet_mode_tracks_delayed_idle_timer_and_ignores_duplicate_end():
     source = (ROOT / "frontend/src/character/PetModeController.ts").read_text(encoding="utf-8")

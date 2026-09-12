@@ -17,6 +17,39 @@ _PREFERENCE_PATTERNS = (
     (re.compile(r"我(?:很|最)?不喜欢([\w\u3400-\u9fff]{1,24})"), -0.8),
 )
 
+# The regex path is deliberately high-precision: it sees one message with no
+# conversational context. A liking that only appears inside a question or a
+# quoted complaint ("什么时候说我喜欢提拉米苏") is not a preference — writing
+# one poisoned retrieval for every later turn (2026-09-08 tiramisu bug). Such
+# clauses are skipped here and left to the LLM extractor, which reads the
+# whole summary.
+_CLAUSE_SPLIT = re.compile(r"[，。！？!?；;、\n…]+")
+
+_INTERROGATIVE_MARKERS = (
+    "什么时候", "啥时候", "何时", "为什么", "为啥", "怎么", "怎样",
+    "难道", "是不是", "有没有", "对不对", "吗", "呢", "哪", "谁", "什么",
+)
+
+
+def _clause_at(text: str, position: int) -> str:
+    """The punctuation-delimited clause of `text` containing `position`."""
+    start = 0
+    for split in _CLAUSE_SPLIT.finditer(text):
+        if split.end() > position:
+            break
+        start = split.end()
+    end = len(text)
+    for split in _CLAUSE_SPLIT.finditer(text):
+        if split.start() >= position:
+            end = split.start()
+            break
+    return text[start:end]
+
+
+def _clause_is_interrogative(text: str, position: int) -> bool:
+    clause = _clause_at(text, position)
+    return any(marker in clause for marker in _INTERROGATIVE_MARKERS)
+
 
 def learn_from_turn(character, user_text: str, store, character_self=None) -> list[dict]:
     learned: list[dict] = []
@@ -38,6 +71,8 @@ def learn_from_turn(character, user_text: str, store, character_self=None) -> li
     for pattern, valence in _PREFERENCE_PATTERNS:
         match = pattern.search(text)
         if not match:
+            continue
+        if _clause_is_interrogative(text, match.start()):
             continue
         topic = match.group(1).strip("，。！？,.!? ")
         if not topic or topic in _IGNORED_PREFERENCE_TOPICS:

@@ -119,40 +119,16 @@ def _candidate_pairs(
                     candidates[old["id"]] = old
         if not candidates:
             continue
+        # Importance orders the candidates the LLM proposer sees. There was a
+        # cross-encoder re-ordering pass here until 2026-09-11; it went with the
+        # rest of the reranker (that channel's P(yes) is near-degenerate on
+        # short Chinese memories — see docs/memory-personality-audit-2026-09-10.md
+        # §11 for the measurement), and nothing ever showed it beat importance
+        # order here.
         ordered = sorted(
             candidates.values(),
             key=lambda m: -float(m.get("importance", 0.5) or 0.5),
         )
-        # Cross-encoder relevance pass (offline, fail-open): importance alone
-        # decides which old memories the LLM proposer even sees — a high-
-        # importance but unrelated row can crowd out the actual conflict.
-        # Rerank the head by true (new fact, old memory) relevance; the tail
-        # keeps importance order.
-        try:
-            from app.memory.reranker import get_reranker
-
-            reranker = get_reranker()
-        except Exception:
-            reranker = None
-        if reranker is not None and ordered:
-            head = ordered[:_ARBITRATION_MAX_CANDIDATES * 3]
-            try:
-                scores = reranker.score_pairs(
-                    [(str(row["content"]), str(old["content"])) for old in head],
-                    instruction=(
-                        "Given a newly extracted memory about the user, judge "
-                        "whether the Document describes the same aspect of the "
-                        "user's life that the new memory might contradict, "
-                        "update or replace"),
-                )
-            except Exception:
-                scores = None
-            if scores and len(scores) == len(head):
-                for old, score in zip(head, scores):
-                    old["rerank_score"] = round(float(score), 4)
-                order = sorted(range(len(head)), key=lambda i: scores[i],
-                               reverse=True)
-                ordered = [head[i] for i in order] + ordered[len(head):]
         pairs.append((row, ordered[:_ARBITRATION_MAX_CANDIDATES]))
     return pairs
 
@@ -206,28 +182,36 @@ def arbitrate_new_facts(
         return stats
 
     pending: list[dict] = []
+    dropped_not_candidate = 0
+    dropped_unknown_new = 0
+    dropped_malformed = 0
     for proposal in proposals:
         if not isinstance(proposal, dict):
+            dropped_malformed += 1
             continue
         targets = proposal.get("supersede") or []
         if not isinstance(targets, list):
+            dropped_malformed += 1
             continue
         for target in targets:
             try:
                 old_id = int(target)
             except (TypeError, ValueError):
+                dropped_malformed += 1
                 continue
             old_row = next(
                 (old for _, olds in pairs for old in olds if old["id"] == old_id),
                 None,
             )
             if old_row is None:
+                dropped_not_candidate += 1
                 continue  # never retire a row that was not a candidate
             new_id = proposal.get("new")
             new_row = next(
                 (row for row, _ in pairs if row["id"] == new_id), None
             )
             if new_row is None:
+                dropped_unknown_new += 1
                 continue
             pending.append({
                 "old_id": old_id,
@@ -235,6 +219,18 @@ def arbitrate_new_facts(
                 "old_content": old_row["content"],
                 "new_content": new_row["content"],
             })
+
+    # Why log this: "retired 0" could not be told apart from "the model saw the
+    # pairs and said nothing is obsolete" (correct, conservative) versus "the
+    # model proposed something and the candidate filter dropped it". Both leave
+    # proposed=0. One line separates them, and that decides whether the phase is
+    # earning its LLM call (audit §19, decision ④).
+    logger.info(
+        "Arbitration propose for %s: reply=%d chars, parsed=%d, pending=%d, "
+        "dropped(not_candidate=%d, unknown_new=%d, malformed=%d)",
+        character_id, len(str(raw or "")), len(proposals), len(pending),
+        dropped_not_candidate, dropped_unknown_new, dropped_malformed,
+    )
     stats["proposed"] = len(pending)
     if not pending:
         return stats

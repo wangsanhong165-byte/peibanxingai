@@ -169,9 +169,22 @@ def get_prompt_compiled_memory(char_id: str = "") -> str:
 
 
 def _clear_section(char_id: str, name: str) -> None:
+    """Drop one compiled section because its source set is empty.
+
+    Logged, not silent: the callers only reach here when the store reports
+    nothing to compile (no facts/insights, no turns in the window). A section
+    that had real content and is dropped then is a signal worth seeing — on
+    2026-09-10 a character's facts.today sections disappeared twice within
+    minutes of being written, and nothing in the log said why.
+    """
     directory = _char_dir(char_id)
+    had_content = (directory / f"{name}.md").exists()
     for suffix in (".md", ".fp"):
         (directory / f"{name}{suffix}").unlink(missing_ok=True)
+    if had_content:
+        logger.info(
+            "Compiled section %r dropped for %s (its source set is empty)",
+            name, char_id or "default")
 
 
 def delete_character_compiled_data(char_id: str) -> bool:
@@ -205,11 +218,18 @@ def _call_llm(system: str, user: str, timeout: int = 15) -> str:
         return ""
     from app.utils.temporal import time_anchor
 
+    # max_tokens is a reasoning budget, not a reply-length budget: the live
+    # model spends 1000-1700 completion tokens thinking before it writes the
+    # digest. At the old 1024 every compiled-memory section came back empty
+    # (finish_reason="length", 4/4 measured 2026-09-10) and the digest files
+    # were simply never written. 2048 is the measured working floor; the
+    # adapter's generate_text() also retries a truncated empty reply once, so
+    # this is defence in depth rather than the only guard.
     return _llm_adapter_global.generate_text(
         system=time_anchor() + "\n\n" + system,
         user=user,
         temperature=0.3,
-        max_tokens=1024,
+        max_tokens=2048,
         timeout=timeout,
     )
 

@@ -69,10 +69,43 @@ def test_direct_match_is_unaffected_by_idf(tmp_path):
                for r in results)
 
 
-def test_without_df_legacy_evidence_behavior_is_kept():
+def test_scaffolding_only_overlap_is_not_evidence_by_default():
+    """The 喜欢 frame alone does NOT make a row an answer (shipped 2026-09-11).
+
+    This pair IS the documented conflict (docs/memory-personality-audit-2026-09-10.md
+    §13): it is the abstain-fruit failure, and the mirror case — "我喜欢吃什么"
+    reaching "用户最喜欢草莓蛋糕" — is preference recall. The two share exactly the
+    same text (the 喜欢 frame), because the alias table rewrites 爱吃→喜欢 and
+    destroys the topic token. Decided by production data, not by the eval suite:
+    on 266 real user turns the frame-only class was ~80% wrong matches
+    ("你喜欢吗" pulled five preferences at once), while dropping it lost zero
+    non-scaffolding rows. So: not evidence by default, and recall still works
+    when the question names the topic.
+    """
     item = {"content": "用户最喜欢的数字是42", "importance": 0.6, "confidence": 0.7}
     score, reasons = score_memory("我最喜欢吃的水果是什么", item)
-    assert "semantic_overlap" in reasons, (
-        "direct score_memory calls (no df) keep the legacy any-overlap contract"
-    )
+    assert "semantic_overlap" not in reasons
+    assert "tag_match" not in reasons
+    assert score >= 0
+
+    # MEMORY_TOPIC_EVIDENCE=0 restores the permissive behaviour for A/B.
+    import os
+
+    previous = os.environ.get("MEMORY_TOPIC_EVIDENCE")
+    os.environ["MEMORY_TOPIC_EVIDENCE"] = "0"
+    try:
+        _s, permissive = score_memory("我最喜欢吃的水果是什么", item)
+        assert "semantic_overlap" in permissive
+        assert "scaffolding_match" in permissive
+    finally:
+        if previous is None:
+            os.environ.pop("MEMORY_TOPIC_EVIDENCE", None)
+        else:
+            os.environ["MEMORY_TOPIC_EVIDENCE"] = previous
+
+
+def test_topic_bearing_overlap_is_still_evidence():
+    item = {"content": "用户最喜欢的数字是42", "importance": 0.6, "confidence": 0.7}
+    score, reasons = score_memory("我最喜欢的数字是什么", item)
+    assert "semantic_overlap" in reasons
     assert score > 0
