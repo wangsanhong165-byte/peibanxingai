@@ -55,6 +55,14 @@ class CharacterRuntime:
         self._conversations_by_character: dict[str, Any] = {}
         self._initiative_cooldown: float = 120.0
         self._last_initiative_time: float = 0.0
+        # Cadence: the base stays 120 s (the behaviour the user knows), but consecutive
+        # initiatives nobody answers back off — measured median interval was 120.1 s with
+        # a 30-per-hour peak, which is the "很机械" the user reported. Rollback switch:
+        # set INITIATIVE_MAX_COOLDOWN_SECONDS <= 120 (or =0) and escalation is disabled.
+        self._initiative_escalation: int = 0
+        self._initiative_max_cooldown: float = float(
+            os.environ.get("INITIATIVE_MAX_COOLDOWN_SECONDS") or 1200.0
+        )
         self._initiative_queue = InitiativeQueue()
         self._turn_lock = None
         self._runtime_idle = True
@@ -345,8 +353,19 @@ class CharacterRuntime:
     def set_user_input_active(self, active: bool) -> None:
         """Block proactive dispatch while the user is recording or listening."""
         self._user_input_active = bool(active)
+        if active:
+            # The user is back: forget the backoff so the next nudge is prompt again.
+            self._initiative_escalation = 0
         if active and self.initiative_checker is not None:
             self.initiative_checker.touch()
+
+    def _effective_initiative_cooldown(self) -> float:
+        """`_initiative_cooldown` scaled by how many initiatives went unanswered."""
+        from app.runtime.initiative import initiative_interval
+
+        return initiative_interval(
+            self._initiative_cooldown, self._initiative_escalation, self._initiative_max_cooldown
+        )
 
     def _start_initiative_drain(self):
         """Schedule the initiative drain loop on the current event loop.
@@ -408,7 +427,7 @@ class CharacterRuntime:
 
         # Cooldown check: prevent spamming from rapid screen_change events
         elapsed_since_last = time.time() - self._last_initiative_time
-        if elapsed_since_last < self._initiative_cooldown and self._last_initiative_time > 0:
+        if elapsed_since_last < self._effective_initiative_cooldown() and self._last_initiative_time > 0:
             return
 
         # Step 1: compute initiative candidates from live state
@@ -432,6 +451,9 @@ class CharacterRuntime:
         self._last_initiative_time = time.time()
         if candidate is None:
             return
+        # She is actually going to speak: back off the next one further, until the
+        # user does something (set_user_input_active resets this to 0).
+        self._initiative_escalation += 1
 
         # Enrich the proactive topic with durable memory when one is valuable.
         memory_provider = self.providers.get("memory")

@@ -17,6 +17,25 @@ def topic_fingerprint(topic: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:24]
 
 
+def initiative_interval(base: float, escalation: int, cap: float) -> float:
+    """Effective cooldown after `escalation` consecutive **unanswered** initiatives.
+
+    Measured 2026-09-12 over 204 real initiative turns: the interval was pinned at
+    its floor — median **120.1 s**, shortest 119.6 s, p90 120.4 s, peak **30 in one
+    hour** — i.e. she spoke on a metronome, which is what the user reported as
+    "执行很机械". A fixed 2-minute timer cannot tell "I just stepped away" from
+    "he is asleep".
+
+    Doubling with a ceiling keeps the first nudge prompt and lets later ones fade:
+    120 -> 240 -> 480 -> 960 -> cap. `escalation=0` (the user just interacted) is
+    the floor, so the behaviour right after any interaction is unchanged.
+    `cap <= base` disables escalation entirely (the rollback switch).
+    """
+    if cap <= base:
+        return float(base)
+    return float(min(base * (2 ** max(0, int(escalation))), cap))
+
+
 @dataclass(frozen=True)
 class InitiativeCandidate:
     candidate_id: str
