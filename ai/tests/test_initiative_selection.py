@@ -1,16 +1,17 @@
-"""Topic selection must depend on whether she is interrupting or breaking silence.
+"""The note selector's remaining job: pick a note when there is no thread to continue.
 
-Measured basis (2026-09-12, 204 real initiative turns): the note handed to her was
-lexically detached from the user's last message 100% of the time, her replies shared
-content with it only 8% of the time (normal replies: 36%), and notes were raised that
-were observed a month earlier or already fulfilled ten minutes before. The selector
-used to return the first surviving note in priority order, whatever it was about.
+Measured basis (2026-09-12): notes handed to her were lexically detached from the
+user's last message 100% of the time, and her replies shared content with them only
+8% of the time (normal replies: 36%). The fix turned out to be "do not raise a note
+mid-conversation at all" (see tests/test_initiative_note_gate.py); what is left here
+is that the selector still applies its cheap filters and priority order when it IS
+asked — during a silence or after a contentless message.
 """
 from __future__ import annotations
 
 import unittest
 
-from app.runtime.initiative_memory import THREAD_RELEVANCE, InitiativeMemorySelector
+from app.runtime.initiative_memory import InitiativeMemorySelector
 
 
 class _Store:
@@ -58,59 +59,18 @@ class TestSelection(unittest.TestCase):
         self.selector._embed = lambda text: self.vectors.get(text)
 
     def test_idle_mode_is_unchanged_priority_order(self) -> None:
-        """thread_texts=None must behave exactly as before: first surviving note."""
+        """No live thread ⇒ first surviving note, exactly as before."""
         chosen = self.selector.select("shirone", recent_texts=None)
         self.assertIsNotNone(chosen)
         self.assertEqual(chosen["topic"], "唱歌这条：甜点端上来才考虑哼两句")
         self.assertEqual(chosen["reason"], "unfinished_topic")
 
-    def test_thread_mode_picks_the_relevant_note_across_tiers(self) -> None:
-        """Relevance beats tier order: a `preference` note can win over an open loop."""
-        self.notes["preference"] = [_note("用户最喜欢焦糖布丁")]
-        self.vectors["焦糖布丁是什么味道"] = _vector(4)
-        chosen = self.selector.select("shirone", recent_texts=None,
-                                      thread_texts=["焦糖布丁是什么味道"])
-        self.assertIsNotNone(chosen)
-        self.assertEqual(chosen["topic"], "用户最喜欢焦糖布丁")
-        self.assertEqual(chosen["reason"], "known_preference")
-        self.assertGreaterEqual(chosen["relevance"], THREAD_RELEVANCE)
-
-    def test_thread_mode_returns_none_when_nothing_is_relevant(self) -> None:
-        """No relevant note ⇒ the caller continues the conversation instead."""
-        self.vectors["今天几号"] = _vector(7)          # orthogonal to every note
-        chosen = self.selector.select("shirone", recent_texts=None, thread_texts=["今天几号"])
-        self.assertIsNone(chosen)
-
-    def test_thread_mode_refuses_an_unjudgeable_note(self) -> None:
-        """If the embedder cannot score a note, do not interrupt him with it."""
-        chosen = self.selector.select("shirone", recent_texts=None,
-                                      thread_texts=["随便说点什么"])
-        self.assertIsNone(chosen)
-
     def test_confidence_and_cooldown_still_filter(self) -> None:
         self.notes["open_loop"] = [_note("唱歌这条：甜点端上来才考虑哼两句", confidence=0.4)]
-        self.vectors["我今天晚上睡不着觉"] = _vector(2)
-        chosen = self.selector.select("shirone", recent_texts=None,
-                                      thread_texts=["我今天晚上睡不着觉"])
+        chosen = self.selector.select("shirone", recent_texts=None)
         self.assertIsNotNone(chosen)
         self.assertEqual(chosen["topic"], "主人在凌晨1点40分仍未睡觉",
                          "the low-confidence note must be skipped")
-
-    def test_short_messages_are_not_used_as_a_relevance_signal(self) -> None:
-        """'行' scored 0.480 against an unrelated note — the embedder is noise that short.
-
-        With no usable thread the correct answer is "raise nothing" (she continues the
-        conversation), not "raise whatever the number liked".
-        """
-        self.vectors["行"] = _vector(4)          # would match the dessert preference
-        chosen = self.selector.select("shirone", recent_texts=None, thread_texts=["行"])
-        self.assertIsNone(chosen)
-
-    def test_relevant_note_does_not_bypass_confidence(self) -> None:
-        self.notes["open_loop"] = [_note("唱歌这条：甜点端上来才考虑哼两句", confidence=0.1)]
-        self.vectors["甜点做好了没有呀"] = _vector(1)
-        chosen = self.selector.select("shirone", recent_texts=None, thread_texts=["甜点做好了没有呀"])
-        self.assertIsNone(chosen, "relevance must not resurrect a low-confidence note")
 
 
 class TestPromptWithNoNote(unittest.TestCase):

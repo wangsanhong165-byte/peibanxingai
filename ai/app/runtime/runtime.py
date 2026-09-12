@@ -374,6 +374,32 @@ class CharacterRuntime:
             self._initiative_cooldown, self._initiative_escalation, self._initiative_max_cooldown
         )
 
+    def _initiative_may_raise_note(self, continue_thread: bool, thread_texts: list[str]) -> bool:
+        """May a memory note be raised, or should she simply carry on the thread?
+
+        Measured 2026-09-12 on 4 contentful exchanges (semantic linkage to his
+        message; ordinary replies land at 0.487):
+
+          * continue the thread            **0.480**
+          * raise a relevance-filtered note  0.419
+          * raise the old unfiltered note    0.430
+
+        So while he is mid-conversation she carries on instead of consulting memory —
+        raising a note there is exactly the defect the user reported ("主动模式似乎
+        不会关联上下文"). A relevance floor does not rescue it: the note that helped
+        most (0.692) and the one that hurt most (0.334) scored the same relevance
+        (0.562), so the embedder cannot separate them.
+
+        A short message ("行", "hi") carries nothing to continue, and that is the one
+        case where a note is still the right move. It is decided by LENGTH, not by
+        similarity, because similarity is noise at that length.
+        """
+        if not continue_thread:
+            return True
+        from app.runtime.initiative_memory import MIN_THREAD_CHARS
+
+        return not any(len(str(text).strip()) >= MIN_THREAD_CHARS for text in thread_texts)
+
     def _initiative_continue_thread(self, recent_summary: str) -> bool:
         """Is she interrupting a live conversation, or breaking a silence?
 
@@ -507,19 +533,18 @@ class CharacterRuntime:
             if turns:
                 recent_summary = "\n".join(turns[-4:])
 
-        # One decision, two uses: it picks the prompt shape AND whether topic
-        # selection is told what he just said.
+        # One decision, three uses: the prompt shape, whether a note may be raised at
+        # all, and it is the single place that encodes "is he mid-conversation".
         continue_thread = self._initiative_continue_thread(recent_summary)
+        may_raise_note = self._initiative_may_raise_note(continue_thread, thread_texts)
 
         memory_topic = None
-        if store is not None:
+        if store is not None and may_raise_note:
             from app.runtime.initiative_memory import InitiativeMemorySelector
             if self._initiative_memory_selector is None:
                 self._initiative_memory_selector = InitiativeMemorySelector(store)
             memory_topic = self._initiative_memory_selector.select(
-                char_id,
-                recent_texts=recent_texts or None,
-                thread_texts=(thread_texts[-2:] or None) if continue_thread else None,
+                char_id, recent_texts=recent_texts or None
             )
         # ONLY a memory note may become a topic. `candidate["topic"]` is an internal
         # identifier ("user_availability", "relationship milestone 0.1") that used to

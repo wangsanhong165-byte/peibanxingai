@@ -11,17 +11,10 @@ from typing import Any
 # turn is considered "just discussed" and suppressed (Qwen3-0.6B calibrated:
 # unrelated bulk p95 ≈ 0.572, just-discussed pairs land 0.6+).
 RECENT_DISCUSSION_COSINE = 0.60
-# Floor for "this note is actually about what he just said". Used only when the
-# selector is told the live thread (see `select`). Chosen between the measured
-# medians: a normal reply scores 0.487 against his message, the old note-driven
-# initiative 0.347, and the shipped bridging fix 0.422 — a note has to be at least
-# as related to the thread as an ordinary reply is, or it is not worth interrupting
-# with. Env-overridable so the floor can be tuned without a code change.
-THREAD_RELEVANCE = float(os.environ.get("INITIATIVE_THREAD_RELEVANCE") or 0.45)
-# Messages this short carry no topical signal, and the embedder gives them spurious
-# similarity to anything (measured 2026-09-12: "行" scored 0.480 against "用户喜欢憋尿",
-# i.e. above the floor). Below this length the thread is treated as unusable, which
-# means "do not raise a note" rather than "raise one because a number came out high".
+# A user message this short carries no thread to continue ("行", "hi"), which is the
+# one case where raising a memory note while he is present is still the right move.
+# Measured 2026-09-12: with such a reference, "行" scores 0.480 against an unrelated
+# note, i.e. the embedder cannot judge relevance from it at all.
 MIN_THREAD_CHARS = int(os.environ.get("INITIATIVE_MIN_THREAD_CHARS") or 6)
 # Topics last observed longer ago than this window are allowed back even when
 # semantically similar to recent turns — old threads may be revisited.
@@ -119,26 +112,24 @@ class InitiativeMemorySelector:
         return False
 
     def select(
-        self, character_id: str, recent_texts: list[str] | None = None,
-        thread_texts: list[str] | None = None,
+        self, character_id: str, recent_texts: list[str] | None = None
     ) -> dict | None:
         """Pick a note to raise, or None.
 
-        `thread_texts` = what the user just said. When it is provided, she is
-        INTERRUPTING a live conversation, so a note is only worth raising if it is
-        actually about that thread (cosine >= THREAD_RELEVANCE, best one wins across
-        ALL tiers); if nothing clears the floor this returns None and the caller
-        falls back to simply continuing the conversation.
+        NOTE (2026-09-12, measured): this is only called when there is **no live
+        thread worth continuing** — i.e. she is breaking a silence, or what he just
+        said carried no content ("行"). While he is mid-conversation the caller does
+        NOT ask for a note at all, because an A/B on 4 contentful exchanges measured
+        continuing-the-thread at **0.480** semantic linkage (normal replies: 0.487)
+        versus **0.419** when a relevance-filtered note was raised and **0.430** for
+        the old unfiltered note. Raising a note mid-conversation is the defect the
+        user reported; the fix is to not raise one.
 
-        Measured 2026-09-12 (204 real initiative turns): the note she was handed was
-        lexically detached from the user's last message 100% of the time, and her
-        replies shared content with it only 8% of the time (normal replies: 36%).
-        The old behaviour returned the first surviving note regardless, which is why
-        she opened with month-old threads ("近期状态" observed 08-13) or already
-        fulfilled ones ("等甜点到位再算", fulfilled 10 minutes earlier).
-
-        `thread_texts=None` keeps the old behaviour byte for byte: breaking a silence
-        with a memory thread is correct ("you still owe me that dessert").
+        An earlier version of this method took `thread_texts` and kept only notes
+        above a cosine floor. It was removed on the same evidence: the note that
+        helped most (reply linkage 0.692) and the note that hurt most (0.334) scored
+        the SAME relevance (0.562), so the embedder cannot separate them and no
+        floor can be calibrated.
         """
         now = time.time()
         priority = (
@@ -155,15 +146,6 @@ class InitiativeMemorySelector:
                 vec = self._embed(text)
                 if vec:
                     recent_vectors.append((vec, text))
-        usable_thread = [t for t in (thread_texts or []) if len(str(t).strip()) >= MIN_THREAD_CHARS]
-        thread_vectors = [vec for vec in (self._embed(t) for t in usable_thread[:3]) if vec]
-        # "no thread given" (idle) and "thread given but unscorable" are DIFFERENT
-        # situations with opposite correct answers: the first keeps the old
-        # note-driven behaviour, the second must refuse rather than raise a note it
-        # cannot judge. Conflating them let an unscorable note through (caught by
-        # tests/test_initiative_selection.py).
-        thread_mode = bool(thread_texts)
-        best: tuple[float, dict] | None = None
 
         for memory_type, reason in priority:
             memories = self.store.list_memories(
@@ -181,29 +163,17 @@ class InitiativeMemorySelector:
                     continue
                 if float(memory.get("confidence", 0)) < 0.65:
                     continue
-                topic_text = str(memory.get("content", ""))
                 if recent_vectors and self._recently_discussed(
-                    topic_text, str(memory.get("observed_at", "")), recent_vectors
+                    str(memory.get("content", "")),
+                    str(memory.get("observed_at", "")),
+                    recent_vectors,
                 ):
                     continue
-                candidate = {
-                    "topic": topic_text,
+                return {
+                    "topic": memory.get("content", ""),
                     "reason": reason,
                     "memory_id": memory.get("id"),
                     "importance": memory.get("importance", 0.5),
                     "observed_at": memory.get("observed_at", ""),
                 }
-                if not thread_mode:
-                    return candidate
-                topic_vec = self._embed(topic_text)
-                if topic_vec is None or not thread_vectors:
-                    # Cannot judge relevance: raising an unjudged note while he is
-                    # mid-conversation is exactly the defect being fixed.
-                    continue
-                relevance = max(self._cosine(topic_vec, vec) for vec in thread_vectors)
-                if relevance < THREAD_RELEVANCE:
-                    continue
-                candidate["relevance"] = round(relevance, 3)
-                if best is None or relevance > best[0]:
-                    best = (relevance, candidate)
-        return best[1] if best else None
+        return None

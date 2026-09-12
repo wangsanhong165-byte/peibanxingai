@@ -112,8 +112,10 @@ class TestModeSelection(unittest.TestCase):
         self.assertIn("continue_thread=continue_thread,", source,
                       "the prompt must receive the computed mode")
         self.assertRegex(source, r"continue_thread = self\._initiative_continue_thread\(")
-        self.assertIn("thread_texts=(thread_texts[-2:] or None) if continue_thread else None", source,
-                      "topic selection must be told the thread only when interrupting")
+        self.assertIn("may_raise_note = self._initiative_may_raise_note(continue_thread, thread_texts)",
+                      source, "the same decision must gate whether a memory note is raised")
+        self.assertIn("if store is not None and may_raise_note:", source,
+                      "the selector must not be consulted mid-conversation")
 
 
 if __name__ == "__main__":
