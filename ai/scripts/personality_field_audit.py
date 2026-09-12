@@ -120,6 +120,13 @@ def audit_turn(fields: dict, *, capabilities: dict, polarity: str | None = None,
         out.append(FieldFinding("leak", "leak_with_compound_surface", False,
                                 f"emotion={emotion} 仍带 leak={leak}（应已拆开）",
                                 {"emotion": emotion, "leak": leak}))
+    if "leak" in fields and fields.get("leak") == "":
+        # Found by eye in the 2026-09-13 tease transcript: "no leak" was sometimes "" and
+        # sometimes None. Both are falsy, so nothing broke — which is exactly why it
+        # survived: a field the user asked to watch should have ONE representation.
+        out.append(FieldFinding("leak", "consistent_representation", False,
+                                "leak 是空字符串；无泄露应统一为 null",
+                                {"leak": fields.get("leak")}))
 
     # 5. durationMs sanity: Chinese speech ~ 5-12 chars/second
     duration = fields.get("durationMs")

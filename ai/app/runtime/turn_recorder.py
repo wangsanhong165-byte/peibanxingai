@@ -308,6 +308,11 @@ class TurnRecorder:
                         "attention": _safe_text(item.get("attention"), 40),
                         "energy": item.get("energy"),
                         "intensity": item.get("intensity"),
+                        # Per-segment leak, not just the turn-level `performance.leak`:
+                        # the surface/true-feeling split (口是心非) lives per segment, and
+                        # the trace used to drop it, so post-hoc analysis could not see
+                        # which segment did the leaking (2026-09-13).
+                        "leak": _safe_text(item.get("leak"), 40) or None,
                         "durationMs": item.get("durationMs"),
                         "naturalVAD": item.get("naturalVAD"),
                         "contextTags": [

@@ -80,7 +80,12 @@ def _derive_tsundere_surface_and_leak(segments: list[dict[str, Any]], warnings: 
         if is_surface:
             if emotion == "neutral":
                 segment["emotion"] = "pout"
-            segment["leak"] = ""
+            # `None`, not `""`: an empty string and null both mean "no leak" but they
+            # serialize differently, and a segment carrying `leak=""` while another
+            # carries `leak=None` is a field-level inconsistency (13 vs 124 in the
+            # 2026-09-13 probe). Every consumer here uses truthiness, so this is
+            # behaviour-preserving.
+            segment["leak"] = None
             candidate_index = index
     if candidate_index is not None:
         for segment in segments[candidate_index + 1:]:
