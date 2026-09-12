@@ -33,10 +33,27 @@ def _seed_memories(store, char, n, predicate="hobby"):
     return ids
 
 
+def test_merge_threshold_is_env_overridable(monkeypatch):
+    """The 40-row gate blocked two of three real characters (26 / 34 rows).
+
+    Lowered to 25 on 2026-09-12 after measuring what the run buys (monika:
+    considered=3 merged=2 obsolete=4 with nothing lost) — and made overridable so
+    the decision is reversible without a code edit.
+    """
+    from app.memory import merger
+
+    monkeypatch.delenv("MEMORY_MERGE_MIN_ROWS", raising=False)
+    assert merger._min_memories_to_merge() == 25
+    monkeypatch.setenv("MEMORY_MERGE_MIN_ROWS", "40")
+    assert merger._min_memories_to_merge() == 40
+    monkeypatch.setenv("MEMORY_MERGE_MIN_ROWS", "garbage")
+    assert merger._min_memories_to_merge() == 25
+
+
 def test_merge_skips_small_dataset(tmp_path, monkeypatch):
     store = MemoryStore(base_dir=tmp_path)
     _seed_memories(store, "monika", 5)
-    monkeypatch.setattr("app.memory.merger._MIN_MEMORIES_TO_MERGE", 80)
+    monkeypatch.setattr("app.memory.merger._min_memories_to_merge", lambda: 80)
     stats = merge_memories(_MockLLM("{}"), store, character_id="monika")
     assert stats["groups_considered"] == 0
     assert stats["skipped"] == 5
@@ -45,7 +62,7 @@ def test_merge_skips_small_dataset(tmp_path, monkeypatch):
 def test_merge_consolidates_group(tmp_path, monkeypatch):
     store = MemoryStore(base_dir=tmp_path)
     ids = _seed_memories(store, "monika", 3, predicate="hobby")
-    monkeypatch.setattr("app.memory.merger._MIN_MEMORIES_TO_MERGE", 1)
+    monkeypatch.setattr("app.memory.merger._min_memories_to_merge", lambda: 1)
     response = json.dumps({
         "merge_into": ids[0],
         "obsolete": [ids[1], ids[2]],
@@ -69,7 +86,7 @@ def test_merge_consolidates_group(tmp_path, monkeypatch):
 def test_merge_aborts_when_target_missing(tmp_path, monkeypatch):
     store = MemoryStore(base_dir=tmp_path)
     ids = _seed_memories(store, "monika", 3, predicate="hobby")
-    monkeypatch.setattr("app.memory.merger._MIN_MEMORIES_TO_MERGE", 1)
+    monkeypatch.setattr("app.memory.merger._min_memories_to_merge", lambda: 1)
     # LLM points at a target that no longer exists.
     response = json.dumps({
         "merge_into": 999999,
@@ -87,7 +104,7 @@ def test_merge_aborts_when_target_missing(tmp_path, monkeypatch):
 def test_merge_aborts_when_llm_says_distinct(tmp_path, monkeypatch):
     store = MemoryStore(base_dir=tmp_path)
     _seed_memories(store, "monika", 3, predicate="hobby")
-    monkeypatch.setattr("app.memory.merger._MIN_MEMORIES_TO_MERGE", 1)
+    monkeypatch.setattr("app.memory.merger._min_memories_to_merge", lambda: 1)
     stats = merge_memories(_MockLLM('{"merge_into": null}'), store, character_id="monika")
     assert stats["merged"] == 0
     assert len(store.list_memories(character_id="monika", active_only=True)) == 3
@@ -97,7 +114,7 @@ def test_merge_is_character_scoped(tmp_path, monkeypatch):
     store = MemoryStore(base_dir=tmp_path)
     a_ids = _seed_memories(store, "alpha", 3, predicate="hobby")
     _seed_memories(store, "beta", 3, predicate="hobby")
-    monkeypatch.setattr("app.memory.merger._MIN_MEMORIES_TO_MERGE", 1)
+    monkeypatch.setattr("app.memory.merger._min_memories_to_merge", lambda: 1)
     response = json.dumps({
         "merge_into": a_ids[0],
         "obsolete": [a_ids[1], a_ids[2]],

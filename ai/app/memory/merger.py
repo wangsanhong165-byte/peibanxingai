@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 from typing import Any
 
@@ -31,8 +32,27 @@ logger = logging.getLogger("memory.merger")
 
 _MIN_GROUP_SIZE = 2
 _MAX_GROUPS = 3
-_MIN_MEMORIES_TO_MERGE = 40
 _SEMANTIC_GROUP_COSINE = 0.75  # raw cosine: near-duplicate fragments (Qwen3-0.6B calibrated)
+
+# How many active memories a character needs before a merge run is worth its LLM
+# calls. Was a hard 40, which the real corpus never reached for two of the three
+# characters (measured 2026-09-12: alice 26, jingyu 34, monika 38-41), so
+# `merge_memories` returned early for them even though their candidate groups
+# existed (alice 3 groups, jingyu 8). The one character above 40 showed what the
+# run buys: `considered=3 merged=2 obsolete=4` — three insights, two styles and a
+# preference consolidated into two union rows with nothing lost.
+# Lowered to 25 (env-overridable so it is reversible without a code edit); cost is
+# bounded by _MAX_GROUPS = at most 3 LLM calls per character per day.
+_MIN_MEMORIES_TO_MERGE_DEFAULT = 25
+
+
+def _min_memories_to_merge() -> int:
+    """Active rows a character needs before a merge run is worth its LLM calls."""
+    try:
+        return max(2, int(os.environ.get(
+            "MEMORY_MERGE_MIN_ROWS", str(_MIN_MEMORIES_TO_MERGE_DEFAULT))))
+    except (TypeError, ValueError):
+        return _MIN_MEMORIES_TO_MERGE_DEFAULT
 
 
 def _call_llm(system: str, user: str, llm_adapter: Any, timeout: int = 20) -> str:
@@ -168,7 +188,7 @@ def merge_memories(
     memories = store.list_memories(
         character_id=character_id, active_only=True, limit=500
     )
-    if len(memories) < _MIN_MEMORIES_TO_MERGE:
+    if len(memories) < _min_memories_to_merge():
         stats["skipped"] = len(memories)
         return stats
     for group in _group_candidates(store, character_id)[:max_groups]:

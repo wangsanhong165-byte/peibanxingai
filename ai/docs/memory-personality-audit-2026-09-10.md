@@ -1462,9 +1462,13 @@ observed_at 取更晚；**被丢的那个变体写进日志**（`memory.store` �
 
 1. **③ 的 `_MIN_MEMORIES_TO_MERGE = 40`（`merger.py:34`）与真实语料规模不匹配**：
    三个角色是 26/33/41 行，**两个角色永远够不到门槛**，而它们的候选组是存在的（3 组 / 8 组）。
-   即"合并聚类"不是没用，是**被自己的门槛关在门外**。改不改是产品决定（改小就开始花 LLM 合并调用）；
-   另外要注意：第 16 章的**写入期合并已经把近重复在写入时折掉**，merger 的价值已被部分替代 ——
-   这两者的取舍需要一个显式决定，不该继续悬着。
+   → **2026-09-12 决定并实施：门槛降为 25，并做成 `MEMORY_MERGE_MIN_ROWS` 环境变量**
+   （默认 25；设 `40` 即回滚，无需改代码）。依据：唯一可达的角色 monika 实测
+   `considered=3 merged=2 obsolete=4` —— 把 3 条洞察 + 2 条关系风格 + 1 条偏好合并成 2 条**并集行**，
+   信息零丢失（存活行 #292/#293 就是被退休行的并集）；成本上限 `_MAX_GROUPS=3` → ≤3 次 LLM 调用/角色/天。
+   **生效时点**：合并跑在每日批次（`ticker.py:_on_daily`），所以**次日生效**，用新的
+   `Memory merge for <char>: considered/merged/obsolete/skipped` 日志观察。
+   新增测试 `test_merge_threshold_is_env_overridable`（这条测试顺带抓出 `merger.py` 缺 `import os` 的真 bug）。
 2. **④ 是"有成本、无可观测收益"**：pairs 有 1~2，`proposed` 恒为 0。两种解释需要区分：
    (a) 大模型看过后认为没有过时项（**这是它该有的保守行为**，成本 = 每周期 1 次 LLM 调用）；
    (b) 提案被 `arbitrator.py:200-207` 的候选过滤掉了。
