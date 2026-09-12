@@ -134,7 +134,7 @@ CharacterBehaviorResolver
 | 对话引擎 | OpenAI-compatible LLM（本地或任意兼容服务） |
 | 语音合成 | GPT-SoVITS v2Pro（GSVI），支持定制声线 |
 | Live2D | 官方 CubismWebFramework-5-r.5（WebGL） |
-| 记忆 | SQLite + FTS5 + 向量通道（Qwen3-Embedding-0.6B 召回 / Qwen3-Reranker-0.6B 精排，进程内 CPU/GPU 小模型），后台编译与每周反思 |
+| 记忆 | SQLite + FTS5 + 向量通道（Qwen3-Embedding-0.6B，进程内 **CPU ONNX**；原型分类为纯余弦。交叉编码器/重排模型已于 2026-09-11 移除），后台编译与每周反思 |
 | 前端 | React + Vite + Electron（浏览器 / 桌面双端） |
 | 服务编排 | Python Supervisor + `config/services.json` 生命周期 |
 | 工具 | MCP 工具系统（搜索、时间等） |

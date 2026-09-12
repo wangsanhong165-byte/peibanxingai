@@ -22,6 +22,29 @@
 > 4. **跑测试的人对整棵树负责**：套件是全量的，"我这边绿了"≠对方的改动没问题；
 >    报告测试结果必须写明"跑的是哪个时刻的树"。
 > 5. **尽快提交一个回滚点**（任一方或用户决定）：117 个未提交改动目前**没有任何恢复点**。
+>    **2026-09-12 已执行**：记忆线提交了快照 `1cb19de`（+ `d28bd44` 补 `frontend/package.json`，
+>    + `e453e88` 合并门槛）。回滚：`git reset --hard 229e8fa` 或 `git revert 1cb19de`。
+>
+> ### 记忆线改过的确切文件清单（2026-09-12，用于消除误指）
+>
+> 背景：应要求把**整棵树**提交成了快照，并在 commit message 里标注"包含人格线未提交的改动，
+> 未经评审"。副作用是外部只看 `git log` 会误判归属 ——
+> `docs/personality-memory-boundary-audit.md` 据此写了"记忆线在改 `tts_step.py` /
+> `stream_reply.py` / `turn_stream.py`"，**那三个不是记忆线改的**。
+> 记忆线**真实改过**的 `app/` 文件如下（其余 `app/runtime/**`、`frontend/**` 均非记忆线）：
+>
+> - `app/memory/`：`store.py`、`retrieval.py`、`embedder.py`、`extractor.py`、`ticker.py`、
+>   `compiler.py`、`prompts.py`、`arbitrator.py`、`merger.py`、`prototypes.py`、
+>   `emotion_prototypes.py`、`lifecycle.py`、`reflection.py`；**删除** `reranker.py`
+> - `app/bridge/server.py`（日志路由到 root + `%(name)s` 归因 + 第三方静音）
+> - `app/runtime/steps/emotion_step.py`（**唯一边界越界**：情绪第三档兜底观测）
+> - `scripts/`：`run_memory_eval.py`、`merge_duplicate_memories.py`、`eval_embedding_candidates.py`、
+>   `replay_scenarios.py`、`assert_quality_gate.py`、`run_quality_gate.py`、
+>   `calibrate_persona_judge.py`；**删除** 4 个 reranker 脚本
+> - `tests/`：`test_memory_*.py`、`test_live_data_isolation.py`、`test_model_startup_prewarm.py`、
+>   `conftest.py`、`scenarios/quality_gate.yaml`；**删除** `test_prototype_rerank.py`
+> - `docs/`：`memory-personality-audit-2026-09-10.md`、本文件、`README.md`（记忆行过时描述）
+> - 另：`.gitignore` 增加 `tmp/`（曾把 853 个 pytest 临时库扫进暂存区）
 
 **给谁**：下一个接手「人格层」审计的对话/Agent。假设你对本项目零了解。
 **写于**：2026-09-11，由「记忆层审计」那一轮交接而来；同日做过一轮**数字与行号复核**（见下）。
@@ -52,7 +75,7 @@
 
 **缺的是**：① 一套可复现的**输出体验评测**；② 一份从**真实转录**里长出来的缺陷分类法；③ 一个人来**对账那 9 份互相重叠的文档**。
 
-**本轮（2026-09-12）补上了第一块：** 这一层第一次有了可查的数字（`scripts/personality_report.py`，500 轮真实数据，见 §10.2），
+**本轮（2026-09-12）补上了第一块：** 这一层第一次有了可查的数字（`scripts/personality_report.py`，500 轮真实数据，见 §10.6），
 也有了第一个**冻结输入 A/B 与一条落地的机制性修复**（见 §10.3）。
 它量出的头号事实是——**问题不在表演层写得好不好，而在给它的控制信号是平的**：
 `attention` 500/500 恒为 `user`、`energy` 76% 恰好 0.5、`intensity` 64% 恰好 0.5、
@@ -480,7 +503,7 @@ B 线另有一条**客观**通道（不需要人判读）：
    `tests/test_lifecycle_control.py::test_stalled_client_does_not_block_following_control_request`
    （堆栈落在 `multiprocessing/connection.py:742`），那是**沙箱拒 named pipe**，不是回归。
 3. **先读现成的结构化 trace，不要先翻转录**：`python scripts/personality_report.py`
-   （§10.2）。`data/runtime/turns.db` 早就在按轮记录全链路（上一轮审计 §18.4），
+   （§10.6）。`data/runtime/turns.db` 早就在按轮记录全链路（上一轮审计 §18.4），
    `data/memory/memory.db` 的 `logs` 表（3180 行）是补充。**量的分母已经在那儿了。**
 4. 挑**一类**缺陷，冻结 3–5 个场景，写 rubric，做第一次盲测 A/B。
 5. 把结果按 §9 的表记下来，一次只推一类。
@@ -488,15 +511,21 @@ B 线另有一条**客观**通道（不需要人判读）：
 **别追求"全做完"。** 记忆层那一轮的教训是：**先量基线，再动手，改完同口径复测**；
 而人格层连"口径"都还不存在 —— 所以第 3、4 步本身就是最大的产出。
 
-### 10.1 待定夺（2026-09-11 复核后仍开放的三件事）
+### 10.1 待定夺（2026-09-12 更新）
+
+> **本节之后的小节索引**（编号与写作顺序不完全一致，按主题读即可）：
+> §10.3 示例数值=A/B 与已落地的修复 · §10.4 生产级离线 harness · §10.5 rubric+盲测工具 ·
+> §10.6 仪器与锁总目录（最早那批）· §10.7 实现轮 6（attention 语义 / 词表单一真值 / 遥测落点）。
 
 | # | 事项 | 现状证据 | 选项 |
 |---|---|---|---|
-| 1 | **4 个**表演测试文件未接入任何 npm 脚本（11 个用例静默失效） | 盘上 30 个角色区测试，接入 26 个；未接入的 4 个单独跑全绿：`expression-speech-mute`(2) `leak-arc`(4) `native-motion-fade`(1) `ambient-handoff`(4)。**注意 `pretest` 也要算进去**（`presentation-ingress` 就在里面，我第一轮漏读过，§5.6.1） | 加进脚本（一行）／或明确判它们已废弃并删除 |
-| 2 | 沙箱 pytest 兜底插件埋在 gitignore 的 `.tmp/` 里 | `.tmp/audit_pytest_plugin.py`，全仓无引用，`ai/.gitignore:17` 忽略（§5.2） | 提升到 `scripts/` 或 `tests/tools/` 并在本文登记／或删掉不再需要 |
-| 3 | `PERFORMANCE_AUDIT.md` 过时且被误当表演层审计（端口 9528 vs 现 19206） | §3.2 对账表 | 加过时横幅／或从必读清单移除 |
+| 1 | 4 个表演测试文件未接入任何 npm 脚本 | **已解决（已接线）**；保留此条仅为历史：见 §5.6.1 | ✅ 已加进 `test` 脚本 |
+| 2 | 沙箱 pytest 兜底插件埋在 gitignore 的 `.tmp/` 里 | **已解决**：已提升为 `scripts/sandbox_pytest_plugin.py`（已验证 `-p` 可加载，§10.7） | ✅ |
+| 3 | `PERFORMANCE_AUDIT.md` 过时且被误当表演层审计（端口 9528 vs 现 19206） | **已解决**：文件头已加过时横幅 | ✅ |
+| 4 | **VAD 两套标定，哪套是准的？** | 后端 `character_intent.EMOTION_VAD` 与前端 `VADState.VAD_PRESETS` **覆盖同样 23 个情绪、但 63/69 个格子数值不同**（angry.dominance 0.25 vs 0.68、blank.arousal −0.30 vs −0.72…）。生产里后端赢：`naturalVAD` 由 :95 下发，`controllers.ts:802-803` 覆盖 `:790 setEmotion()` 刚写入的前端值 ⇒ **前端那张是 fallback，只在 naturalVAD 缺席时生效** | ① 认后端为唯一真值、删前端表（会在 fallback 路径改变行为）；② 让前端表数值与后端一致（同①但更温和）；③ 明确记录"两套并存"不做（**本轮选此项**，因为强行统一=替你们选一套标定，那是发明真值）。**锁**：键集已单一真值（§10.7），数值分歧已显式记录 |
+| 5 | **`attention` 字段要不要从 LLM 协议里删掉？** | LLM 侧该字段 500/500 恒为 `user`；而 `AttentionController` 里 `user` 与 `neutral` **完全等价**（都是权重 0 的"交还"，`AttentionController.ts:38/42`），真正有效的 `away`/`screen` 已由本地确定性地产生（thinking 活动 `activity-entries.ts:16`、`InteractionPerformancePolicy`）。**本轮决定：不动**，见 §10.7 | 删字段（协议瘦身，像 2026-09-05 删 `naturalVAD` 那样）／保留但明确它是"装饰性"的（**本轮选此项**） |
 
-（原第 4 项「SOP §4 关于 `--test-isolation=none` 的说法」已实测推翻，记录在 §5.6.2，不再需要定夺。）
+（原第 4 项「SOP §4 关于 `--test-isolation=none` 的说法」已实测推翻，记录在 §5.6.2。）
 
 ### 10.3 示例数值是**被复制的真锚点**：冻结输入 A/B + 一条已落地的修复
 
@@ -530,7 +559,59 @@ B 线另有一条**客观**通道（不需要人判读）：
 **这次实验的诚实边界**：n=10×2 是**试点**不是定论；只测了 `energy` 一个字段；文本质量**由人判**——
 两臂原文逐条存在 `.tmp/ab-raw.json`（也摘在 `.tmp/ab-result.md`），**脚本不判"像不像她"**。
 
-### 10.2 本轮（2026-09-11 实现轮）新增的仪器与锁 —— 以及它第一次量出的东西
+### 10.4 生产级离线 harness：把"试点"升级成能归因的仪器（2026-09-12）
+
+**它是什么**：`.tmp/ab-offline.py` —— 走**生产同一条入口** `CharacterRuntime.handle_turn`，
+真 PromptCompiler → 真 provider → 真 ResponseValidator/Interpreter → 真 TurnRecorder，
+**不需要重启应用**。三点安全设计（照抄 conftest 的活数据守卫）：导入 app 之前重定向
+`MEMORY_DB_PATH`/`SOULLINK_TURN_TRACE_DB`；重新钉住 `compiler._BASE_DIR` 与 `emotion_prototypes._CACHE_DIR`；
+**每臂独立进程 + 独立沙箱目录**，状态不串。另外给 provider 挂了 **raw spy**，记录**模型原始字段**——
+管线里的值分不出"模型没发"和"发了被吃掉"，这个区分就是本题的全部。
+
+**结果一：示例数值就是锚点（测的是模型原始输出，比管线后更干净）**
+
+| 指标（**模型原始**） | flat（示例全 0.5） | landed（示例 5 个取值） |
+|---|---|---|
+| energy 恰为 0.5 | **12/14 = 86%** | **3/14 = 21%** |
+| energy 不同取值 | 2（0.40/0.50） | 6（0.35–0.60） |
+| 每轮 `performance.energy` 恰 0.5 | 6/8 = 75% | 2/8 = 25% |
+
+（landed 臂跑过两次独立运行：energy 钉死率 7% 与 21%——**都比 flat 的 86% 低一个量级**，
+但**单次运行的绝对数会飘**，n=14 段。这就是为什么只能看同条件下的对比，不能引用单点。）
+86% / 75% 与生产实测的 **76%** 高度吻合 ⇒ 这一项的生态效度很好。**两个独立 harness（精简版 62%→29%、
+生产级 86%→21%）指向同一结论。**
+
+**结果二：生产 0/257 的复合情绪，是 validator 吃掉的（1:1:1 直接证据）**
+
+在同一 harness 里装回**修复前**的 `_emotion_supported`，同一次运行内：
+
+| | raw（模型原始） | post（管线后） | 警告 |
+|---|---|---|---|
+| 复合情绪 `pout>happy` | **1 段** | **0 段** | `emotion_coerced:` **恰好 1 次** |
+
+而**修复后**（landed 臂）：raw 复合情绪 **5/14 段** → post 复合 0 段（被 interpreter **按设计**拆成
+surface+leak），且 `emotion_coerced` **0 次**。
+⇒ **模型在真提示下一直在发复合情绪（每次运行 1–5 段 / 14，约 7–36%），修复前每发一次就被改写一次。**
+所以 §7.3 那处修复**不是"修潜在通道"，而是修一个正在生效的缺陷**——生产的 `LeakArcScheduler` 从此才第一次可能收到模型的信号。
+
+**结果三（顺带）：attention 仍然是常量**：两臂 13/13、10/10 全为 `user`（有特征测试标注，未动）。
+
+**它的边界（必须一起说）**：harness 的**代码路径是生产级的，上下文不是**（没有长期记忆/角色历史，
+输入是 8 轮连着的短提示）。实测它的 leak 率 38% vs 生产 2.6%（**15 倍**）⇒
+**绝对率不可外推，只有同条件的 A/B 对比可外推**。
+
+### 10.5 判读工具：rubric + 盲测（这一层唯一缺的那块）
+
+- `docs/personality-rubric.md`：**可填表**。客观项 O1–O6（语言锁定/长度/无舞台提示/不自称 AI/不越界声称/
+  未默认 energy）+ 内容项 C1–C9（人设/情绪同向/口是心非有落地/行为一致/不重复/记忆真实/称呼稳定/开场不僵化/我愿意继续聊），
+  每项都要写原文证据。**开头强制填「口径铁律」**（判读者/日期/rubric 版本/输入来源/n）。
+- `scripts/personality_blind.py`：把两臂**逐组独立打乱**并匿名成 X/Y，生成
+  ①给人看的盲测表 ②**判完才能开的 key**；并把客观项预填成**线索**（不是判决）。
+- 测试 `tests/test_personality_blind.py`（8 例）里最要紧的一条是**匿名性**：
+  **这张表里绝不能出现臂名**。这条断言第一次运行就抓到一处真泄漏——我在"全部判完后"的说明里
+  写了"把 X/Y 还原成 flat / landed"，**直接把答案印在了盲测表上**。
+
+### 10.6 仪器与锁总目录（实现轮 1–2）—— 以及它第一次量出的东西
 
 **新增（都已接入并全绿）**
 
@@ -573,12 +654,52 @@ B 线另有一条**客观**通道（不需要人判读）：
 
 ---
 
+### 10.7 实现轮 6：attention 语义落实、词表单一真值、遥测落点（2026-09-12）
+
+**① `attention` 字段：读清语义后决定「不动」，并把语义锁成测试**
+`AttentionController.ts:38/42`：`ownsAttention = (target === 'screen' || 'away')`，
+权重只有 0/1 两种 —— **`user` 与 `neutral` 完全等价，都是"把视线交还给指针追踪"**。
+`away` 是一次有界回眸（head.x ±4.2°、eye.x ±0.3°，**每次进入镜像换边**，起落速率 2.6 避免甩头），
+`screen` 是居中注视。而这两个"有效值"**本地已经在确定性地产出**：`thinking` 活动
+（`activity-entries.ts:16`，2400ms）+ `InteractionPerformancePolicy`（inactivity→away、scene→neutral）。
+⇒ LLM 那个恒为 `user` 的字段**等于默认值、不改变任何东西**。
+**决定：本轮不动**（把字段加进 prompt 规则反而会与 L0/L1 争夺视线所有权，撞上 §1 的"别让 LLM 指挥逐帧"）。
+**锁**：`frontend/src/character/attention-semantics.test.ts`（5 例）——
+`user ≡ neutral`、只有 `away`/`screen` 拥有注意力、回眸镜像换边、`screen` 居中、到期**滑出而非瞬回**。
+**留下的选项**（§10.1 第 5 项）：把该字段从 LLM 协议里删掉（像 2026-09-05 删 `naturalVAD` 那样）。
+
+**② 情绪词表的单一真值 = 集合，不是数值**
+- 新增 `config/emotion_vocabulary.json`（由 `EMOTION_VAD`/`EMOTIONS` 生成，23 条），
+  **后端**测试断言 `EMOTIONS` 与它相等；**前端**测试断言 `VAD_PRESETS` 的键集与它相等。
+  **双向负向验证**：从文件里删掉 `love` → 后端报"disagree"、前端报"missing an emotion the backend can emit"；还原即绿。
+- **数值故意没有统一**：后端 `EMOTION_VAD` 与前端 `VAD_PRESETS` 覆盖同样 23 个情绪，
+  但 **63/69 个格子数值不同**（两套独立标定）。强行统一 = 替人挑一套标定 = 发明真值，
+  所以只**显式记录分歧**并把"哪套是准的"放进 §10.1 第 4 项。
+  （生产里后端赢：`naturalVAD` 覆盖 `controllers.ts:790 setEmotion()` 刚写的值 ⇒ 前端那张是 fallback。）
+
+**③ 遥测落点：给两条 0 订阅方的流装上消费者**
+`frontend/src/ui/telemetry-sink.ts`（6 例测试）：有界环形缓冲（400 行）+ 查询 API，
+同时订阅 `character:runtime-telemetry`（6 处发射）与后端中继的 `runtime:telemetry.batch`；
+`expressionFallbacks()` 就是"为什么这个表情没出来"的入口（`metadata.reason` / `requested`→`resolved` / `model`）。
+在 `main.tsx` 渲染前安装，并挂到 `window.__personalityTelemetry` 供 devtools 直接查：
+```js
+__personalityTelemetry.snapshot()          // 原始行
+__personalityTelemetry.lines(30)           // 可读行
+__personalityTelemetry.expressionFallbacks()
+```
+⚠️ **这两处前端改动要 `npm run build` 才会在你运行中的应用里生效**——本轮**没有部署**（不改你正在跑的 dist）。
+测试：`frontend/src/ui/telemetry-sink.test.ts` 已进 `package.json`。
+
+**同轮验证**：pytest **1033 passed / 30 skipped / 0 failed**；前端 **55 文件 0 失败**；`tsc --noEmit` exit 0。
+
 ## 附：本文件的续表（§9 用）
 
 | 日期 | 层 | 改动 | 冻结输入 | 判读 | 结论 | 回滚 |
 |---|---|---|---|---|---|---|
 | 2026-09-11 | — | 复核与勘误，未改动任何代码/配置/prompt | — | 证据分级见文首 | 修正了旧稿的模块数（30/16 → 实测值）、种子行号（:42 → :44）、pytest 可跑性、基线数字与 3 份过时文档标注 | `git checkout -- docs/personality-layer-handoff.md`（本文件当前 untracked） |
 | 2026-09-11 深夜（实现轮 1） | 观测层 | ① 新增 `scripts/personality_report.py`；② `character_intent.py` 加 `CONTEXT_TAGS`/`SYSTEM_CONTEXT_TAGS`，`prompt_compiler.py:275` 改为由常量渲染；③ `response_interpreter.py` 加 `context_tags_unrecognized:<n>` 警告；④ 新增后端测试 9 例 + 前端覆盖锁 3 例（并入 `package.json`） | 500 轮真实 trace（只读） | **pytest 1002 passed/30 skipped/0 failed**（改前 993）、**前端 48 文件 0 失败**；prompt 渲染**逐字节一致**（有断言） | 观测层改动**不改变她的行为**（唯一新增是 trace 里的 warning，emitter 只读 `tts.failed:`）；这是后续任何人格改动的"改前基线" | 删 `scripts/personality_report.py`、`tests/test_personality_vocabulary.py`、`frontend/src/character/vocabulary-coverage.test.ts`；其余用 git 还原 |
-| 2026-09-12 00:5x（实现轮 3） | **行为（一处）** | 修口是心非通道两层破坏：① `response_validator.py` 加 `_emotion_supported()` 接受复合 `surface>truth`；② `response_interpreter.py` 把 `parsed_intent.leak` 写回段落 + 修 `emotion_not_supported` 误报；③ 新增 `TestCompoundEmotionPath` 6 例（含**刻意设计**的特征测试）；④ 逐轮读 40 轮真实文本 + 257 轮客观指标（长度/开场/leak 漏失） | 257 轮真实 trace + 40 轮文本（只读） | **pytest 1017 passed/30 skipped/0 failed**；复合情绪从 `pout>happy`→`neutral` 变为 `emotion=pout, leak=happy`（前后对照已跑）；边界（半边非法/窄调色板）仍被拒并计数 | **这是本轮唯一改变可见行为的改动**：但模型当前不自发上报复合情绪（上一轮三prompt形状实测 + 257 轮 0 次），所以**不重启就无任何变化**；重启后仍需 A/B 才谈得上验收 | `git checkout -- app/runtime/response_validator.py app/runtime/response_interpreter.py` + 删 `TestCompoundEmotionPath` |
 | 2026-09-12 00:3x（实现轮 2） | 观测层 / 守卫 | ① `response_validator.py` 计 `emotion_coerced`/`behavior_coerced`（新增 `ValidatedResponse.warnings`，`decision_step.py` 汇入 `ctx.warnings`）；② `response_interpreter.py` 计 `attention_coerced`；③ 新增 `tests/test_logging_visibility.py` 防日志退化锁；④ 修 `personality_report.py` 的 `--json` 载荷（改名后残留旧 key，已抽成 `build_payload()` 并补测） | 同上 | **pytest 1010 passed/30 skipped/0 failed**、前端 48 文件 0 失败、`tsc --noEmit` exit 0；**三条守卫全部负向验证**（注入即红、还原即绿） | 负向验证当场抓出我自己的 vacuous-green 洞（`Array.filter(probe)` 返回 `[]` 也 truthy）；另更正 §7.1b：日志路由缺口**不存在**，别再立项 | 删两个新测试文件即可；`response_validator.py`/`response_interpreter.py`/`decision_step.py` 用 git 还原 |
+| 2026-09-12 00:5x（实现轮 3） | **行为（一处）** | 修口是心非通道两层破坏：① `response_validator.py` 加 `_emotion_supported()` 接受复合 `surface>truth`；② `response_interpreter.py` 把 `parsed_intent.leak` 写回段落 + 修 `emotion_not_supported` 误报；③ 新增 `TestCompoundEmotionPath` 6 例（含**刻意设计**的特征测试）；④ 逐轮读 40 轮真实文本 + 257 轮客观指标（长度/开场/leak 漏失） | 257 轮真实 trace + 40 轮文本（只读） | **pytest 1017 passed/30 skipped/0 failed**；复合情绪从 `pout>happy`→`neutral` 变为 `emotion=pout, leak=happy`（前后对照已跑）；边界（半边非法/窄调色板）仍被拒并计数 | §10.4 后来用 raw spy 证明：模型**一直在发**复合情绪，修复前每发一次被吃掉一次 ⇒ 这处是**修正在生效的缺陷**，不是修潜在通道 | `git checkout -- app/runtime/response_validator.py app/runtime/response_interpreter.py` + 删 `TestCompoundEmotionPath` |
 | 2026-09-12 01:xx（实现轮 4） | **行为（一处）+ 测试** | ① 落地 §10.3 的 A/B 结论：`prompt_compiler.py` 第 10 条示例的 `energy` 改为 5 个不同取值（intensity/attention 一字未动）；② 新增 `TestExampleValuesAreTheRealAnchor` 2 例（防压平 + attention 特征）；③ 把 4 个孤儿测试接进 `package.json` | 10 条真实用户消息冻结两臂（`.tmp/ab-frozen-inputs.json`）+ 20 次真实 LLM 调用 | 机器可判：energy 恰为 0.5 从 **62%→29%**、不同取值 3→6、mean 0.49→0.51；对照 intensity 62%→65%、attention 17/17 全 user；**pytest 1019 passed/30 skipped/0 failed**、前端 **52 文件 0 失败** | 试点 n=10×2，文本好坏**未由人判**；这是"改声音"，重启后需你自己听/读再定去留 | `git checkout -- app/runtime/prompt_compiler.py frontend/package.json` + 删该测试类 |
+| 2026-09-12 12:xx（实现轮 5） | 观测层 / 判读工具 / 收尾 | ① **生产级离线 harness** `.tmp/ab-offline.py`（真 LLM + 全流程 + 独立沙箱 + raw spy）并跑出 §10.4 的结论；② `docs/personality-rubric.md`（可填 rubric）+ `scripts/personality_blind.py`（匿名盲测表 + key）+ 8 例测试；③ `.tmp/audit_pytest_plugin.py` **提升为 `scripts/sandbox_pytest_plugin.py`**（原文件埋在 gitignore 里、全仓无引用）；④ `PERFORMANCE_AUDIT.md` 加过时横幅 | 10 条真实用户消息冻结；两臂各 8 轮真 LLM 调用（共 24 次，含 legacy 臂） | 机器可判：模型原始 energy 钉死率 flat **86%** vs landed **21%**；复合情绪在两臂都出现（4/14、5/14），**修复前 validator 会 1:1:1 吃掉**（raw 1 段 → post 0 段 → `emotion_coerced:1`）；**pytest 1032 passed/30 skipped/0 failed**（含并行工作线新增的 5 个）、前端 52 文件 0 失败 | 离线 harness **代码路径生产级、上下文不是**（leak 率 38% vs 生产 2.6% ⇒ 绝对率不可外推）；盲测表**尚未有人判读** | 删 `.tmp/ab-offline*.py`、`scripts/personality_blind.py`、`docs/personality-rubric.md`、`tests/test_personality_blind.py`；`PERFORMANCE_AUDIT.md` 用 git 还原 |
+| 2026-09-12 13:xx（实现轮 6） | 观测层 / 词表 / 决定 | ① `attention` 语义读清并锁成测试（**决定不动**，理由见 §10.7）；② 新增 `config/emotion_vocabulary.json` 作情绪集合的单一真值 + 前后端双向锁 + 双向负向验证；③ 新增 `frontend/src/ui/telemetry-sink.ts`（两条 0 订阅方流的消费者）+ 在 `main.tsx` 安装 + 挂 `window.__personalityTelemetry` | 无 LLM 调用（纯代码/测试） | **pytest 1033 passed/30 skipped/0 failed**；前端 **55 文件 0 失败**；`tsc --noEmit` exit 0；删 `love` 的负向验证两边都红、还原即绿 | VAD 数值分歧**故意未统一**（63/69 格不同，统一=发明真值）→ 进 §10.1；**前端两处改动需 `npm run build` 才生效，本轮未部署** | 删 `config/emotion_vocabulary.json`、`frontend/src/ui/telemetry-sink*.ts`、`attention-semantics.test.ts`、`emotion-vocabulary-sync.test.ts`；`main.tsx`/`package.json` 用 git 还原 |
