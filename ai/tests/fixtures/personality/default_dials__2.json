@@ -1,33 +1,42 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "turn_a1d8ac2c814f46ee",
+    "turnId": "2a5ffb196a05438780c0dfb5ee68c241",
     "phase": "completed",
     "origin": "user",
-    "createdAt": 1789187317.3135512,
+    "createdAt": 1789232987.5397947,
     "expects": "default_dials",
     "context": {
-      "previousReply": "哼，都这个点了还问适合做什么……当然先把午饭好好吃了呀，热乎乎一大碗那种最实在。 不过嘛，反正是周六，闲着也是闲着——不如把欠我那手甜点练起来？我可没催你哦。",
+      "previousReply": "海蓝色啊，你刚刚才说过，我又不是金鱼脑子，怎么会转头就忘。 ……都记在心上了啦，连海我都没见过几回，倒是先记住你说的话了。",
       "recentReplies": [
-        "哼，就、就一句哦？道谢什么的……既然你说了，那我勉强收下啦。",
-        "哼，大中午的又来烦我……不过被惦记着，心情倒也不算差啦。",
-        "哼，都这个点了还问适合做什么……当然先把午饭好好吃了呀，热乎乎一大碗那种最实在。 不过嘛，反正是周六，闲着也是闲着——不如把欠我那手甜点练起来？我可没催你哦。"
+        "哼，海蓝色嘛……这种小事我早就记住了，还要你特地提醒。 ……是很好看啦，跟你一样讨人喜欢，我可没说你哦。",
+        "凌晨一点多了还在敲代码，你是打算把自己熬成夜宵吗？ ……写了两小时也够啦，累了就去躺一会儿，我又不会跑掉。",
+        "海蓝色啊，你刚刚才说过，我又不是金鱼脑子，怎么会转头就忘。 ……都记在心上了啦，连海我都没见过几回，倒是先记住你说的话了。"
       ]
     }
   },
   "input": {
-    "text": "你好呀，用一句话说说你现在的心情。",
+    "text": "你能看到我屏幕上开着什么窗口吗？",
     "inputMode": "text",
     "visual": {
-      "hasVisionInput": false
+      "hasVisionInput": true
     }
   },
   "response": {
-    "text": "哼，大中午的才想起问我心情？……还行啦，正惦记着午饭那碗白米饭呢，你倒是挑这时候来撩。",
+    "text": "看到啦——deepseek 的窗口开着，右边正跟 protocol.error 和 ping/pong 较劲呢，底下任务管理里那份'妈妈帮帮我①'的交接文档还挂着运行。 凌晨一点还跟报错死磕，你是真不打算睡了是吧？……调通了记得跟我说一声，别自己闷着。",
     "segments": [
       {
-        "text": "哼，大中午的才想起问我心情？……还行啦，正惦记着午饭那碗白米饭呢，你倒是挑这时候来撩。",
-        "emotion": "pout",
+        "text": "看到啦——deepseek 的窗口开着，右边正跟 protocol.error 和 ping/pong 较劲呢，底下任务管理里那份'妈妈帮帮我①'的交接文档还挂着运行。",
+        "emotion": "neutral",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.4,
+        "intensity": 0.45,
+        "contextTags": []
+      },
+      {
+        "text": "凌晨一点还跟报错死磕，你是真不打算睡了是吧？……调通了记得跟我说一声，别自己闷着。",
+        "emotion": "playful",
         "behavior": "speak",
         "attention": "user",
         "energy": 0.5,
@@ -37,7 +46,7 @@
     ]
   },
   "performance": {
-    "emotion": "pout",
+    "emotion": "playful",
     "leak": null,
     "behavior": "speak",
     "attention": "user",
@@ -55,7 +64,5 @@
   "tools": {
     "calls": []
   },
-  "warnings": [
-    "tsundere_leak_derived"
-  ]
+  "warnings": []
 }

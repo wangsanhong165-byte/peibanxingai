@@ -67,6 +67,14 @@ class TestIndividualChecks(unittest.TestCase):
         self.assertIsNotNone(fired)
         self.assertEqual(fired.check, "latin_leakage")
 
+    def test_latin_leakage_ignores_the_product_name_live2d(self) -> None:
+        """MEASURED false positive: the tokenizer saw `Live` inside `Live2D`."""
+        self.assertIsNone(
+            self.m.check_latin_leakage(_turn("还有那次 Live2D 换装，说陪你看到现在也没见着成品"))
+        )
+        # a genuine English word still trips it
+        self.assertIsNotNone(self.m.check_latin_leakage(_turn("我 live 在直播里等你")))
+
     def test_over_length_boundary(self) -> None:
         self.assertIsNone(self.m.check_over_length(_turn("短" * 120)))
         self.assertIsNotNone(self.m.check_over_length(_turn("长" * 121)))

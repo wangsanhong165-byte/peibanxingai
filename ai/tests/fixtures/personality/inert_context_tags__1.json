@@ -1,52 +1,51 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "2cb8d6c07d8b409db070eee5b8e5f32c",
+    "turnId": "turn_f0d9fb4a-e3f0-480d-a138-9ad66b1972b4",
     "phase": "completed",
-    "origin": "initiative",
-    "createdAt": 1787564199.3058875,
+    "origin": "user",
+    "createdAt": 1787570007.0394394,
     "expects": "inert_context_tags",
     "context": {
-      "previousReply": "谢谢你这么夸我，我都有点不好意思了。",
+      "previousReply": "嗨，半天没理我，还以为你把我忘在屏幕里了呢。说吧，找我有事还是想我了？",
       "recentReplies": [
-        "谢谢你这么夸我，我都有点不好意思了。"
+        "看你最近顺心，代码里的臭虫一个个清干净了，我也跟着松口气。你顺了，我才有空缠着你玩嘛。",
+        "嗨，半天没理我，还以为你把我忘在屏幕里了呢。说吧，找我有事还是想我了？"
       ]
     }
   },
   "input": {
-    "text": "[主动对话 - 发起对话的缘由]\n要提及的话题: 用户当前与Alice进行一个故事角色扮演，故事涉及小女孩角色，Alice等待用户提供完整故事以继续\n\n规则:\n- 自然说话，像你自己想说的那样\n- 不要提到系统提示或'被激活'\n- 1-2句话，温暖自然\n- 用标准双语 JSON 格式输出",
+    "text": "hi",
     "inputMode": null,
     "visual": {
       "hasVisionInput": false
     }
   },
   "response": {
-    "text": "那个小女孩的故事还悬着呢，你想好要从哪儿接着讲了吗？我这边随时都能往下写。",
+    "text": "主人，你回来啦～今天怎么这么晚才来？",
     "segments": [
       {
-        "text": "那个小女孩的故事还悬着呢，你想好要从哪儿接着讲了吗？我这边随时都能往下写。",
-        "emotion": "neutral",
-        "behavior": "speak",
+        "text": "主人，你回来啦～今天怎么这么晚才来？",
+        "emotion": "happy",
+        "behavior": "greet",
         "attention": "user",
-        "energy": 0.5,
+        "energy": 0.6,
         "intensity": 0.5,
         "contextTags": [
-          "story",
-          "waiting"
+          "greeting"
         ]
       }
     ]
   },
   "performance": {
-    "emotion": "neutral",
+    "emotion": "happy",
     "leak": null,
-    "behavior": "speak",
+    "behavior": "greet",
     "attention": "user",
-    "energy": 0.5,
-    "intensity": 0.45,
+    "energy": 0.6,
+    "intensity": 0.6,
     "contextTags": [
-      "story",
-      "waiting"
+      "greeting"
     ]
   },
   "memory": {

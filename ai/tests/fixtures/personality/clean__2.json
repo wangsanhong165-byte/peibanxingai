@@ -1,48 +1,62 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "c291b66e011c4401b5a0d4b63380c006",
+    "turnId": "turn_8c775e0a-cec4-4e37-bf2b-777b44b65ea2",
     "phase": "completed",
-    "origin": "initiative",
-    "createdAt": 1787567090.6546528,
+    "origin": "user",
+    "createdAt": 1787569497.1457093,
     "expects": null,
     "context": {
-      "previousReply": "那个小女孩的故事还悬着呢，你想好要从哪儿接着讲了吗？我这边随时都能往下写。",
+      "previousReply": "看你最近顺心，代码里的臭虫一个个清干净了，我也跟着松口气。你顺了，我才有空缠着你玩嘛。",
       "recentReplies": [
-        "谢谢你这么夸我，我都有点不好意思了。",
-        "那个小女孩的故事还悬着呢，你想好要从哪儿接着讲了吗？我这边随时都能往下写。"
+        "看你最近顺心，代码里的臭虫一个个清干净了，我也跟着松口气。你顺了，我才有空缠着你玩嘛。"
       ]
     }
   },
   "input": {
-    "text": "[主动对话 - 发起对话的缘由]\n要提及的话题: 用户今天反复只说“你好”，没有展开具体话题。\n\n规则:\n- 自然说话，像你自己想说的那样\n- 不要提到系统提示或'被激活'\n- 1-2句话，温暖自然\n- 用标准双语 JSON 格式输出",
+    "text": "hi",
     "inputMode": null,
     "visual": {
       "hasVisionInput": false
     }
   },
   "response": {
-    "text": "你今天光顾着跟我打了好几个招呼，是不是有什么心事憋着没说呀？",
+    "text": "嗨，半天没理我，还以为你把我忘在屏幕里了呢。说吧，找我有事还是想我了？",
     "segments": [
       {
-        "text": "你今天光顾着跟我打了好几个招呼，是不是有什么心事憋着没说呀？",
+        "text": "嗨，半天没理我，还以为你把我忘在屏幕里了呢。",
+        "emotion": "neutral",
+        "behavior": "greet",
+        "attention": "user",
+        "energy": 0.5,
+        "intensity": 0.5,
+        "contextTags": [
+          "semantic_recovery"
+        ]
+      },
+      {
+        "text": "说吧，找我有事还是想我了？",
         "emotion": "neutral",
         "behavior": "speak",
         "attention": "user",
         "energy": 0.5,
-        "intensity": 0.4,
-        "contextTags": []
+        "intensity": 0.5,
+        "contextTags": [
+          "semantic_recovery"
+        ]
       }
     ]
   },
   "performance": {
     "emotion": "neutral",
     "leak": null,
-    "behavior": "speak",
+    "behavior": "greet",
     "attention": "user",
     "energy": 0.5,
-    "intensity": 0.35000000000000003,
-    "contextTags": []
+    "intensity": 0.45,
+    "contextTags": [
+      "semantic_recovery"
+    ]
   },
   "memory": {
     "retrieved": [
@@ -54,5 +68,7 @@
   "tools": {
     "calls": []
   },
-  "warnings": []
+  "warnings": [
+    "assistant_reply_semantic_recovered"
+  ]
 }

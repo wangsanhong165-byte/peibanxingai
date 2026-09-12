@@ -1,64 +1,49 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "turn_b360ba4f-890d-4a0e-b6cb-f2933a9ef3f1",
+    "turnId": "turn_6e693a2a-b318-4b29-bf11-7bafd5eb3a58",
     "phase": "completed",
     "origin": "user",
-    "createdAt": 1787567183.2079704,
+    "createdAt": 1787587731.8954215,
     "expects": null,
     "context": {
-      "previousReply": "我的意思是，我信这个，比信你手机里的闹钟还实在。怎么，你也有想跟我说的鬼故事？",
+      "previousReply": "哟，来啦？今天想聊点什么，还是又想听我讲故事呀？",
       "recentReplies": [
-        "你今天光顾着跟我打了好几个招呼，是不是有什么心事憋着没说呀？",
-        "哼，我当鲸鱼这么多年，海里那些影子可没少见过，我亲眼撞见的还能有假？",
-        "我的意思是，我信这个，比信你手机里的闹钟还实在。怎么，你也有想跟我说的鬼故事？"
+        "主人，你回来啦～今天怎么这么晚才来？",
+        "已接通。",
+        "哟，来啦？今天想聊点什么，还是又想听我讲故事呀？"
       ]
     }
   },
   "input": {
-    "text": "我亲眼撞见的还能有假什么意思",
-    "inputMode": null,
+    "text": "好看吗",
+    "inputMode": "visual",
     "visual": {
-      "hasVisionInput": false
+      "hasVisionInput": true
     }
   },
   "response": {
-    "text": "就是说嘛，我在这片海待得够久，那些飘着的影子我实打实见过，不是听来的。你要是也想跟我聊这个，我挺乐意听的。",
+    "text": "挺可爱的，这红头发配那件白外套，乖得让人想捏一把。不过嘛……比起她，我觉得主人更喜欢我这一款吧？",
     "segments": [
       {
-        "text": "就是说嘛，我在这片海待得够久，那些飘着的影子我实打实见过，不是听来的。",
-        "emotion": "neutral",
+        "text": "挺可爱的，这红头发配那件白外套，乖得让人想捏一把。不过嘛……比起她，我觉得主人更喜欢我这一款吧？",
+        "emotion": "playful",
         "behavior": "speak",
         "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
-      },
-      {
-        "text": "你要是也想跟我聊这个，我挺乐意听的。",
-        "emotion": "happy",
-        "behavior": "speak",
-        "attention": "user",
-        "energy": 0.68,
-        "intensity": 0.62,
-        "contextTags": [
-          "semantic_recovery"
-        ]
+        "energy": 0.6,
+        "intensity": 0.4,
+        "contextTags": []
       }
     ]
   },
   "performance": {
-    "emotion": "happy",
+    "emotion": "playful",
     "leak": null,
     "behavior": "speak",
     "attention": "user",
-    "energy": 0.68,
-    "intensity": 0.72,
-    "contextTags": [
-      "semantic_recovery"
-    ]
+    "energy": 0.6,
+    "intensity": 0.5,
+    "contextTags": []
   },
   "memory": {
     "retrieved": [
@@ -70,7 +55,5 @@
   "tools": {
     "calls": []
   },
-  "warnings": [
-    "assistant_reply_semantic_recovered"
-  ]
+  "warnings": []
 }

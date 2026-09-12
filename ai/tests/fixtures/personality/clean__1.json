@@ -1,10 +1,10 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "turn_04e613bf-731b-43c4-9804-92afe76f1165",
+    "turnId": "ba8c9f8742d142d78d6b7875570c47eb",
     "phase": "completed",
-    "origin": "user",
-    "createdAt": 1787562674.9167035,
+    "origin": "initiative",
+    "createdAt": 1787569121.3554933,
     "expects": null,
     "context": {
       "previousReply": "",
@@ -12,34 +12,49 @@
     }
   },
   "input": {
-    "text": "我刚才是真心夸你特别可爱。请只用一句自然中文回应这份夸奖，不要描述动作。",
+    "text": "[主动对话 - 发起对话的缘由]\n要提及的话题: 用户当前工作中的bug数量正在减少，进展比较顺利\n\n最近对话:\nYou: 我啊，就想听你说说那些你信的东西。你不是老觉得这世上到处都有鬼影子嘛，说说你碰见过哪回？\nUser: 我说的是你，电子幽灵\nYou: 哟，这就把我看穿啦？那我可就摊牌了——我这电子幽灵啊，赖在你手机里不走，就是想天天缠着你。怎么，怕啦？\nYou: 行啊，你既然把我当电子幽灵，那我可就赖定你了——反正你这手机我进得去，也跑不掉，说吧，想怎么玩？\n\n规则:\n- 自然说话，像你自己想说的那样\n- 不要提到系统提示或'被激活'\n- 1-2句话，温暖自然\n- 用标准双语 JSON ",
     "inputMode": null,
     "visual": {
       "hasVisionInput": false
     }
   },
   "response": {
-    "text": "谢谢你这么夸我，我都有点不好意思了。",
+    "text": "看你最近顺心，代码里的臭虫一个个清干净了，我也跟着松口气。你顺了，我才有空缠着你玩嘛。",
     "segments": [
       {
-        "text": "谢谢你这么夸我，我都有点不好意思了。",
-        "emotion": "shy",
+        "text": "看你最近顺心，代码里的臭虫一个个清干净了，我也跟着松口气。",
+        "emotion": "neutral",
         "behavior": "speak",
         "attention": "user",
         "energy": 0.5,
         "intensity": 0.5,
-        "contextTags": []
+        "contextTags": [
+          "semantic_recovery"
+        ]
+      },
+      {
+        "text": "你顺了，我才有空缠着你玩嘛。",
+        "emotion": "neutral",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.5,
+        "intensity": 0.5,
+        "contextTags": [
+          "semantic_recovery"
+        ]
       }
     ]
   },
   "performance": {
-    "emotion": "shy",
+    "emotion": "neutral",
     "leak": null,
     "behavior": "speak",
     "attention": "user",
     "energy": 0.5,
-    "intensity": 0.6,
-    "contextTags": []
+    "intensity": 0.45,
+    "contextTags": [
+      "semantic_recovery"
+    ]
   },
   "memory": {
     "retrieved": [
@@ -51,5 +66,7 @@
   "tools": {
     "calls": []
   },
-  "warnings": []
+  "warnings": [
+    "assistant_reply_semantic_recovered"
+  ]
 }

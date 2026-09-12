@@ -145,8 +145,15 @@ def is_compound(emotion: str) -> bool:
 
 # ── detectors ──────────────────────────────────────────────────────────────
 def check_latin_leakage(turn: dict) -> Finding | None:
-    """Rule 1: reply in her language only. Allowed brand words do not count."""
-    words = [w for w in LATIN_WORD.findall(_reply(turn)) if w.lower() not in LATIN_ALLOWED]
+    """Rule 1: reply in her language only. Allowed brand words do not count.
+
+    Measured false positive (2026-09-12, live probe): "…还有那次 Live2D 换装…" was
+    flagged because the tokenizer saw `Live` inside the product name. Product names
+    are Latin by nature, so they are stripped before scanning rather than added to
+    the allowlist one fragment at a time.
+    """
+    text = re.sub(r"(?i)live2d", " ", _reply(turn))
+    words = [w for w in LATIN_WORD.findall(text) if w.lower() not in LATIN_ALLOWED]
     if not words:
         return None
     return Finding("latin_leakage", RULE_LANGUAGE, f"拉丁词 {words[:3]}",

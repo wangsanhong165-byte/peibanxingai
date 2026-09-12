@@ -1,51 +1,38 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "turn_bf9bca96-ecac-4636-84b6-a4f893369d30",
+    "turnId": "turn_214d1ea8ba924d0b871d46627caf804d",
     "phase": "completed",
     "origin": "user",
-    "createdAt": 1787567147.833117,
+    "createdAt": 1787577058.9257839,
     "expects": null,
     "context": {
-      "previousReply": "哼，我当鲸鱼这么多年，海里那些影子可没少见过，我亲眼撞见的还能有假？",
+      "previousReply": "主人，你回来啦～今天怎么这么晚才来？",
       "recentReplies": [
-        "那个小女孩的故事还悬着呢，你想好要从哪儿接着讲了吗？我这边随时都能往下写。",
-        "你今天光顾着跟我打了好几个招呼，是不是有什么心事憋着没说呀？",
-        "哼，我当鲸鱼这么多年，海里那些影子可没少见过，我亲眼撞见的还能有假？"
+        "看你最近顺心，代码里的臭虫一个个清干净了，我也跟着松口气。你顺了，我才有空缠着你玩嘛。",
+        "嗨，半天没理我，还以为你把我忘在屏幕里了呢。说吧，找我有事还是想我了？",
+        "主人，你回来啦～今天怎么这么晚才来？"
       ]
     }
   },
   "input": {
-    "text": "什么意思",
+    "text": "请只回复：已接通",
     "inputMode": null,
     "visual": {
       "hasVisionInput": false
     }
   },
   "response": {
-    "text": "我的意思是，我信这个，比信你手机里的闹钟还实在。怎么，你也有想跟我说的鬼故事？",
+    "text": "已接通。",
     "segments": [
       {
-        "text": "我的意思是，我信这个，比信你手机里的闹钟还实在。",
+        "text": "已接通。",
         "emotion": "neutral",
         "behavior": "speak",
         "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
-      },
-      {
-        "text": "怎么，你也有想跟我说的鬼故事？",
-        "emotion": "neutral",
-        "behavior": "speak",
-        "attention": "user",
-        "energy": 0.5,
-        "intensity": 0.5,
-        "contextTags": [
-          "semantic_recovery"
-        ]
+        "energy": 0.4,
+        "intensity": 0.3,
+        "contextTags": []
       }
     ]
   },
@@ -54,11 +41,9 @@
     "leak": null,
     "behavior": "speak",
     "attention": "user",
-    "energy": 0.5,
-    "intensity": 0.45,
-    "contextTags": [
-      "semantic_recovery"
-    ]
+    "energy": 0.4,
+    "intensity": 0.3,
+    "contextTags": []
   },
   "memory": {
     "retrieved": [
@@ -70,7 +55,5 @@
   "tools": {
     "calls": []
   },
-  "warnings": [
-    "assistant_reply_semantic_recovered"
-  ]
+  "warnings": []
 }

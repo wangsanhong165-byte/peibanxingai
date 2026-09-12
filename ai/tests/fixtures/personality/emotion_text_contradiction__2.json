@@ -1,47 +1,49 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "turn_9c589312f2eb46c2",
+    "turnId": "8b86e20e7e5c4502984b6138f60658b1",
     "phase": "completed",
     "origin": "user",
-    "createdAt": 1789055323.6093867,
+    "createdAt": 1789233232.7481034,
     "expects": "emotion_text_contradiction",
     "context": {
-      "previousReply": "又来？你这甜口清单都快赶上我饭量了…… 那就姜撞奶吧——热牛奶往姜汁里一冲就凝成嫩嫩的豆腐脑，甜里带一点姜的暖，喝完整个晚上都是热的。",
+      "previousReply": "抹茶千层？你居然主动开口答应了—— ……哼，记着就好。不过光说不算数，焦糖布丁和唱歌那两笔还压着呢，别想拿一个千层就把旧账糊弄过去哦。",
       "recentReplies": [
-        "大半夜的突然来关心我心情……哼，本来懒洋洋的，被你一问倒莫名精神起来了。",
-        "哼，白米饭啦——这么简单的问题还要问，我喜欢的从头到尾就这一样呀。",
-        "又来？你这甜口清单都快赶上我饭量了…… 那就姜撞奶吧——热牛奶往姜汁里一冲就凝成嫩嫩的豆腐脑，甜里带一点姜的暖，喝完整个晚上都是热的。"
+        "海蓝色啦，你又来考我——我不是说了记住了嘛，还一遍遍问，烦不烦呀你。 ……哼，不过你这么在意我记不记得，就勉强原谅你啦。快去睡觉。",
+        "哼，又差遣我看屏幕……行吧行吧，就一眼。 你那个「妈妈帮帮我①」的窗口开着，终端里 live_probe 报错，说是服务端单帧超过 1 MiB 连接就被断了，右边任务管理还挂着一条交接文档的任务。",
+        "抹茶千层？你居然主动开口答应了—— ……哼，记着就好。不过光说不算数，焦糖布丁和唱歌那两笔还压着呢，别想拿一个千层就把旧账糊弄过去哦。"
       ]
     }
   },
   "input": {
-    "text": "现在几点了？",
+    "text": "对了，你觉得晚上适合做点什么",
     "inputMode": "text",
     "visual": {
       "hasVisionInput": false
     }
   },
   "response": {
-    "text": "现在都23点48了啦，星期四——都快半夜十二点了哦。 这么晚还不睡，是想让我陪你熬夜吗……早点休息啦，笨蛋。",
+    "text": "大半夜的还问我适合做什么——适合睡觉呀，不然呢，难道陪你继续写代码？ ……好啦，要是真睡不着，就吃点热乎的，然后乖乖躺下，我陪你到睡着为止。",
     "segments": [
       {
-        "text": "现在都23点48了啦，星期四——都快半夜十二点了哦。",
+        "text": "大半夜的还问我适合做什么——适合睡觉呀，不然呢，难道陪你继续写代码？",
         "emotion": "pout",
         "behavior": "speak",
         "attention": "user",
-        "energy": 0.5,
+        "energy": 0.6,
         "intensity": 0.6,
         "contextTags": []
       },
       {
-        "text": "这么晚还不睡，是想让我陪你熬夜吗……早点休息啦，笨蛋。",
+        "text": "……好啦，要是真睡不着，就吃点热乎的，然后乖乖躺下，我陪你到睡着为止。",
         "emotion": "calm",
-        "behavior": "speak",
+        "behavior": "nod",
         "attention": "user",
-        "energy": 0.4,
-        "intensity": 0.4,
-        "contextTags": []
+        "energy": 0.35,
+        "intensity": 0.45,
+        "contextTags": [
+          "reassuring"
+        ]
       }
     ]
   },
@@ -50,7 +52,7 @@
     "leak": null,
     "behavior": "speak",
     "attention": "user",
-    "energy": 0.5,
+    "energy": 0.6,
     "intensity": 0.6,
     "contextTags": []
   },
