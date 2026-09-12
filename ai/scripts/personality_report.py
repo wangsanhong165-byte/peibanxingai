@@ -380,11 +380,14 @@ def _render_initiative(rows: list[dict]) -> None:
           f"最忙一小时 {audit['busiestHour'][1]} 轮（{audit['busiestHour'][0]}）")
     print(f"  复述话题笔记 {audit['noteEcho']} 轮（{audit['noteEchoPct']}%）；"
           f"近重复自己 {audit['selfNearRepeat']} 轮（{audit['selfNearRepeatPct']}%）")
-    print(f"  零接续（她说的话里没有一个实词来自他刚说的那句）：主动轮 "
+    print(f"  零接续（**名词复用率，不是关联性**）：主动轮 "
           f"{audit['zeroLinkagePct']}%（n={audit['compareTurns']['initiative']}）"
           f" vs 用户轮 {audit['userZeroLinkagePct']}%（n={audit['compareTurns']['user']}，参照）")
-    print(f"  话题笔记本身与他刚说的零接续：{audit['noteDetachedPct']}%（n={audit['noteCompareTurns']}）"
-          f" —— 笔记与当前对话结构上无关时，措辞再改也接不上")
+    print("    ⚠️ 这个指标只数『共享实词』，中文对话靠指代接话（'说好了「行」就不许反悔' 得 0.00），"
+          "所以它量的是名词复述、不是关联性。")
+    print("    关联性要用**语义口径**：同一批回复用 embedder 算 reply~他的消息 的余弦，"
+          "并与用户轮参照比（见 §10.12）。")
+    print(f"  话题笔记本身与他刚说的零接续：{audit['noteDetachedPct']}%（n={audit['noteCompareTurns']}）")
     print(f"  被喂的历史里含她上一次主动发言：{audit['ownPreviousInHistory']} 轮（自我回声）")
 
 

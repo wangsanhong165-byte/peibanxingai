@@ -265,13 +265,118 @@ def frozen_inputs(limit: int) -> list[str]:
     return json.loads(FROZEN.read_text("utf-8"))[:limit]
 
 
+def initiative_variants() -> dict[str, "Callable[[str], str]"]:
+    """Arms for the initiative prompt, built FROM the shipped wording.
+
+    The strings injected here are read out of `build_initiative_prompt(..., continue_thread=True)`
+    at call time, so an arm can never drift from what the code actually ships.
+    """
+    from app.runtime.prompts import build_initiative_prompt
+
+    rendered = build_initiative_prompt(
+        "follow_up", "N", recent_conversation="H", language="zh", continue_thread=True
+    ).splitlines()
+    label = next(line for line in rendered if line.startswith("为什么会想说"))
+    bridge_rules = [line for line in rendered
+                    if line.strip().startswith("- 先接住") or line.strip().startswith("- 上面那句")]
+    assert label and len(bridge_rules) == 2, "could not read the shipped continue_thread wording"
+
+    def legacy(payload: str) -> str:
+        """Verbatim replay of what production sent before the fix (the control)."""
+        return payload
+
+    def bridge(payload: str) -> str:
+        """The shipped fix: the note becomes a reason, plus two bridging rules."""
+        out: list[str] = []
+        for line in payload.splitlines():
+            if line.startswith("要提及的话题:"):
+                note = line.split(":", 1)[1].strip()
+                out.append(label.replace("N", note) if "N" in label else f"{label.split(':')[0]}: {note}")
+            elif line.strip() == "- 自然说话，像你自己想说的那样":
+                out.extend(bridge_rules)
+                out.append(line)
+            else:
+                out.append(line)
+        return "\n".join(out)
+
+    def thread_only(payload: str) -> str:
+        """The stronger fix under test: drop the note entirely and just continue."""
+        return "\n".join(
+            line for line in bridge(payload).splitlines()
+            if not line.startswith("为什么会想说")
+        )
+
+    return {"legacy": legacy, "bridge": bridge, "thread-only": thread_only}
+
+
+async def run_initiative(args) -> int:
+    """Replay frozen REAL initiative payloads through the production entry point."""
+    sandbox = redirect_live_data(args.initiative_arm)
+    from app.runtime.character_turn import TurnInput, TurnOrigin
+    from app.runtime.runtime import CharacterRuntime
+
+    pin_compiled_memory(sandbox)
+    payloads = json.loads(pathlib.Path(args.initiative_inputs).read_text("utf-8"))
+    variants = initiative_variants()
+    if args.initiative_arm not in variants:
+        raise SystemExit(f"unknown initiative arm {args.initiative_arm!r}")
+    transform = variants[args.initiative_arm]
+
+    runtime = CharacterRuntime()
+    results = []
+    for index, item in enumerate(payloads, start=1):
+        payload = transform(item["payload"])
+        entry = {
+            "initiativeArm": args.initiative_arm,
+            "reference": item["reference"],
+            "note": item["note"],
+            "payload": payload,
+            "error": "",
+            "warnings": [],
+        }
+        try:
+            turn = await runtime.handle_turn(TurnInput(text=payload, origin=TurnOrigin.INITIATIVE))
+            entry["reply"] = (turn.reply_text or "")[:600]
+            entry["response"] = {"text": turn.reply_text or ""}
+            entry["segments"] = [
+                {"emotion": s.get("emotion"), "energy": s.get("energy"),
+                 "intensity": s.get("intensity")}
+                for s in (turn.segments or []) if isinstance(s, dict)
+            ]
+            entry["performance"] = {
+                "emotion": turn.output.performance.emotion,
+                "energy": turn.output.performance.energy,
+                "intensity": turn.output.performance.intensity,
+            }
+            entry["warnings"] = list(turn.warnings or [])
+        except Exception as exc:  # noqa: BLE001
+            entry["error"] = f"{type(exc).__name__}: {exc}"
+        results.append(entry)
+        print(f"  [{index}/{len(payloads)}] {entry['error'][:60] or entry.get('reply', '')[:60]}")
+
+    out = ROOT / ".tmp" / f"ab-initiative-{args.initiative_arm}.json"
+    out.write_text(json.dumps(results, ensure_ascii=False, indent=2), "utf-8")
+    print(f"wrote {out}")
+    return 0
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--arm", choices=tuple(ARMS), required=True,
+    parser.add_argument("--arm", choices=tuple(ARMS), required=False,
                         help=" | ".join(f"{name}: {desc}" for name, (desc, _t) in ARMS.items()))
+    parser.add_argument("--initiative-arm", choices=("legacy", "bridge", "thread-only"),
+                        help="A/B the INITIATIVE prompt on frozen real payloads "
+                             "(legacy = verbatim pre-fix replay)")
+    parser.add_argument("--initiative-inputs",
+                        default=str(ROOT / ".tmp" / "initiative-ab-inputs.json"))
     parser.add_argument("--legacy-validator", action="store_true")
     parser.add_argument("--inputs", type=int, default=8)
     args = parser.parse_args()
+
+    if args.initiative_arm:
+        return await run_initiative(args)
+    if not args.arm:
+        parser.error("either --arm or --initiative-arm is required")
 
     sandbox = redirect_live_data(args.arm + ("-legacy" if args.legacy_validator else ""))
 
