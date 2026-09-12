@@ -54,6 +54,22 @@
 > | `app/memory/prototypes.py` | —— | 档 3 情绪二次意见（实测走不到）+ **残留匹配（活的）** | 同上；**删/改签名前先 `rg app/runtime frontend/src`** |
 > | `memory.db` 的 `character_states` / `logs` | store 拥有并负责迁移 | 人格连续性（情绪/心情/CharacterSelf）、逐轮转录 | 迁移必须带**哨兵断言**（做法见审计文档 §8.3） |
 >
+> **第四处（2026-09-12 深夜补）：主动话题 ↔ 记忆笔记**——这是**唯一一条把两条线真正缝在一起**的接缝，
+> 也是用户投诉"主动模式不关联上下文"的跨层根源：
+> - 方向是**单向**的：`runtime.py:_on_initiative` → `InitiativeMemorySelector.select()` →
+>   `store.list_memories(...)` **读他们写的笔记当话题**；用完在 `runtime.py:632` 用**他们的 API**
+>   `mark_initiative_used` 写一个时间戳（**不碰他们的表结构**）。
+> - **四个 `memory_type` 名（`open_loop`/`recent_state`/`episode`/`preference`）和三个 store 方法
+>   （`list_memories`/`initiative_last_used`/`mark_initiative_used`）是人格侧硬编码的契约**。
+>   2026-09-12 核查时**全部成立**，但那是自查、不是双方约定；记忆线的 `store.py`/`compiler.py` 还有
+>   大量未提交改动在飞，**一改名那一层就静默不参与选择（不报错）**。
+> - 守门：`tests/test_memory_contract.py`（代码侧断言 tier/API 仍在；有 `memory.db` 时再断言四个类型在库里），
+>   负向验证过：把 `recent_state` 改名即红。
+> - **未解决的跨层问题**：笔记的**生命周期**。实测有一条 `recent_state` 观察于 **08-13**、`active` 已 0，
+>   仍被当"近期状态"取出；`open_loop` "等甜点到位再算"在 22:43 已被兑现、22:52 仍在催。
+>   新鲜度过滤（我侧）只能拦"刚聊过"，**拦不住"过期/已兑现"**——那属于笔记写入端。
+>   **归谁做，需要和记忆线约定。**
+>
 > ### 记忆线改过的确切文件清单（2026-09-12，用于消除误指）
 >
 > 背景：应要求把**整棵树**提交成了快照，并在 commit message 里标注"包含人格线未提交的改动，
