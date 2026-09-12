@@ -1,0 +1,28 @@
+{
+  "_readme": "Canonical emotion set for the personality layer. Generated from app/runtime/character_intent.EMOTIONS; a backend test asserts equality with EMOTIONS and a frontend test asserts every per-emotion table's key set matches this list. edit EMOTIONS and regenerate, do not hand-edit.",
+  "emotions": [
+    "angry",
+    "blank",
+    "blushing",
+    "calm",
+    "cheerful",
+    "confused",
+    "cry",
+    "crying",
+    "dizzy",
+    "embarrassed",
+    "happy",
+    "joyful",
+    "laughing",
+    "love",
+    "neutral",
+    "playful",
+    "pout",
+    "sad",
+    "shy",
+    "sleepy",
+    "smile",
+    "surprised",
+    "worried"
+  ]
+}

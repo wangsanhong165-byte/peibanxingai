@@ -138,6 +138,24 @@ class TestContextTagVocabulary(unittest.TestCase):
                     f"and would be dropped silently",
                 )
 
+    def test_emotions_match_the_canonical_vocabulary_file(self) -> None:
+        """`config/emotion_vocabulary.json` is the single truth for the emotion SET.
+
+        The frontend side asserts the same file, so its per-emotion tables cannot
+        grow a key the backend cannot name. The VAD CALIBRATION is deliberately
+        NOT unified: the backend table and the frontend copy differ in 63 of 69
+        cells, so they are two independent calibrations and picking one would be
+        inventing a truth — recorded as an open decision in the handoff doc §10.1.
+        """
+        payload = json.loads((ROOT / "config" / "emotion_vocabulary.json").read_text("utf-8"))
+        canonical = payload["emotions"]
+        self.assertEqual(len(canonical), len(set(canonical)), "duplicate entry")
+        self.assertEqual(
+            set(canonical), set(EMOTIONS),
+            "EMOTIONS and config/emotion_vocabulary.json disagree — regenerate the file "
+            "from EMOTIONS instead of editing either by hand",
+        )
+
 
 class TestSilentNormalisationIsCounted(unittest.TestCase):
     """③: coercions must be countable, not invisible.
