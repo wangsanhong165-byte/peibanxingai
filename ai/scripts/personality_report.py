@@ -309,23 +309,38 @@ def initiative_audit(rows: list[dict]) -> dict:
 
     hours = Counter(datetime.fromtimestamp(t).strftime("%m-%d %H") for t in times)
 
-    note_echo = near_repeat = weak = own_prev = 0
-    linkage: list[int] = []
+    note_echo = near_repeat = own_prev = 0
+    zero_link = {"user": 0, "initiative": 0}
+    link_totals = {"user": 0, "initiative": 0}
+    note_detached = note_total = 0
     window: list[str] = []
     prev_initiative_reply = ""
+    last_user_text = ""
     for row in chronological:
         detail = row["detail"]
         reply = str((detail.get("response") or {}).get("text") or "").strip()
+        origin = row.get("origin") or ""
+        input_text = str((detail.get("input") or {}).get("text") or "")
+        if origin == "user" and not personality_checks.is_synthetic_prompt(input_text):
+            last_user_text = input_text
+        if reply and last_user_text:
+            # Same 口径 for both populations: her reply vs the message he just sent.
+            score = personality_checks.linkage_containment(reply, last_user_text)
+            if origin in link_totals:
+                link_totals[origin] += 1
+                if score == 0.0:
+                    zero_link[origin] += 1
         if personality_checks.is_initiative(detail):
             if personality_checks.check_initiative_note_echo(detail):
                 note_echo += 1
             if personality_checks.check_near_repeat(detail, tuple(window[-3:])):
                 near_repeat += 1
+            note = personality_checks.initiative_note(detail)
+            if note and last_user_text:
+                note_total += 1
+                if personality_checks.linkage_containment(note, last_user_text) == 0.0:
+                    note_detached += 1
             history = personality_checks.initiative_history(detail)
-            size, _shared = personality_checks._longest_common(reply, history)
-            linkage.append(size)
-            if size < 4:
-                weak += 1
             # 自我回声：她被喂的"最近对话"里已经含她自己上一次主动说的话
             if prev_initiative_reply and prev_initiative_reply[:12] in history:
                 own_prev += 1
@@ -337,6 +352,11 @@ def initiative_audit(rows: list[dict]) -> dict:
     total = len(initiative)
     return {
         "turns": total,
+        "compareTurns": link_totals,
+        "zeroLinkagePct": round(100 * zero_link["initiative"] / max(1, link_totals["initiative"]), 1),
+        "userZeroLinkagePct": round(100 * zero_link["user"] / max(1, link_totals["user"]), 1),
+        "noteDetachedPct": round(100 * note_detached / max(1, note_total), 1),
+        "noteCompareTurns": note_total,
         "medianGapSeconds": round(quantile(gaps, 0.5), 1),
         "p90GapSeconds": round(quantile(gaps, 0.9), 1),
         "shortestGapSeconds": round(gaps[0], 1) if gaps else 0.0,
@@ -345,9 +365,6 @@ def initiative_audit(rows: list[dict]) -> dict:
         "noteEchoPct": round(100 * note_echo / total, 1),
         "selfNearRepeat": near_repeat,
         "selfNearRepeatPct": round(100 * near_repeat / total, 1),
-        "medianLinkageChars": round(quantile(sorted(linkage), 0.5), 1),
-        "weakLinkage": weak,
-        "weakLinkagePct": round(100 * weak / total, 1),
         "ownPreviousInHistory": own_prev,
     }
 
@@ -363,8 +380,11 @@ def _render_initiative(rows: list[dict]) -> None:
           f"最忙一小时 {audit['busiestHour'][1]} 轮（{audit['busiestHour'][0]}）")
     print(f"  复述话题笔记 {audit['noteEcho']} 轮（{audit['noteEchoPct']}%）；"
           f"近重复自己 {audit['selfNearRepeat']} 轮（{audit['selfNearRepeatPct']}%）")
-    print(f"  与'最近对话'的字面接续中位 {audit['medianLinkageChars']} 字；"
-          f"接续薄弱(<4字) {audit['weakLinkage']} 轮（{audit['weakLinkagePct']}%）")
+    print(f"  零接续（她说的话里没有一个实词来自他刚说的那句）：主动轮 "
+          f"{audit['zeroLinkagePct']}%（n={audit['compareTurns']['initiative']}）"
+          f" vs 用户轮 {audit['userZeroLinkagePct']}%（n={audit['compareTurns']['user']}，参照）")
+    print(f"  话题笔记本身与他刚说的零接续：{audit['noteDetachedPct']}%（n={audit['noteCompareTurns']}）"
+          f" —— 笔记与当前对话结构上无关时，措辞再改也接不上")
     print(f"  被喂的历史里含她上一次主动发言：{audit['ownPreviousInHistory']} 轮（自我回声）")
 
 

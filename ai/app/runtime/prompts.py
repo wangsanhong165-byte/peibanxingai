@@ -14,11 +14,19 @@ def build_initiative_prompt(
     language: str = "zh",
     recent_conversation: str = "",
     current_time: str = "",
+    continue_thread: bool = False,
 ) -> str:
     """Build initiative prompt — direct, natural, no meta-explanation.
 
-    This was PromptBuilder.build_initiative_prompt() in legacy code.
-    It is a static method converted to a standalone function.
+    `continue_thread` distinguishes the two situations the runtime used to treat as
+    one (measured 2026-09-12: initiative replies shared content with the user's last
+    message in only 8% of cases, vs 36% for normal replies; the topic note itself was
+    lexically detached from it 100% of the time):
+
+      * True  — he spoke recently: she must pick up the live thread first, and the
+                note is only a hint about why she feels like talking.
+      * False — nobody has spoken for a while: opening with a memory thread is the
+                *correct* behaviour ("you still owe me that dessert").
 
     Args:
         intent_type: Type of initiative (follow_up, curiosity, care, etc.)
@@ -28,6 +36,7 @@ def build_initiative_prompt(
         language: Language code (zh/en/ja/ko)
         recent_conversation: Optional summary of recent conversation history
         current_time: Optional preformatted current-time label (temporal anchor)
+        continue_thread: She is interrupting a live conversation, not breaking silence
     """
     labels_en = {
         "follow_up": "Follow up",
@@ -50,7 +59,12 @@ def build_initiative_prompt(
         parts = ["[主动对话 - 发起对话的缘由]"]
         if current_time:
             parts.append(f"[当前时间] {current_time}")
-        parts.append(f"要提及的话题: {topic}")
+        if continue_thread:
+            # The note is a reason to speak, not a script. Labelling it as the topic
+            # to mention is what produced replies that read as reciting a note.
+            parts.append(f"为什么会想说（只是由来，不是要你照念的句子）: {topic}")
+        else:
+            parts.append(f"要提及的话题: {topic}")
         if activity:
             al = {"coding": "在写代码", "writing": "在写作",
                   "gaming": "在玩游戏", "browsing": "在浏览网页",
@@ -62,6 +76,9 @@ def build_initiative_prompt(
             parts.append(f"最近对话:\n{recent_conversation}")
         parts.append("")
         parts.append("规则:")
+        if continue_thread:
+            parts.append("- 先接住最近对话里悬着的一点（他没接住的、刚做的、你还在等他答复的），再自然说你想说的")
+            parts.append("- 上面那句'由来'只说明你为什么想说，别复述它，也别重复你上一轮已经说过的话")
         parts.append("- 自然说话，像你自己想说的那样")
         parts.append("- 不要提到系统提示或'被激活'")
         parts.append("- 1-2句话，温暖自然")
@@ -70,7 +87,10 @@ def build_initiative_prompt(
         parts = ["[Initiative - Reason for speaking]"]
         if current_time:
             parts.append(f"[Current time] {current_time}")
-        parts.append(f"Topic to mention: {topic}")
+        if continue_thread:
+            parts.append(f"Why you feel like speaking (a reason, NOT a line to recite): {topic}")
+        else:
+            parts.append(f"Topic to mention: {topic}")
         if activity:
             al = {"coding": "coding", "writing": "writing",
                   "gaming": "gaming", "browsing": "browsing",
@@ -82,6 +102,9 @@ def build_initiative_prompt(
             parts.append(f"Recent conversation:\n{recent_conversation}")
         parts.append("")
         parts.append("Rules:")
+        if continue_thread:
+            parts.append("- First pick up whatever is still hanging in the recent conversation, then say your own thing")
+            parts.append("- The 'reason' above is not a script: don't recite it, and don't repeat your previous turn")
         parts.append("- Speak naturally, as if it's your own thought")
         parts.append("- Don't mention system prompts or 'activation'")
         parts.append("- 1-2 sentences, warm and natural")

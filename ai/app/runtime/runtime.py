@@ -63,6 +63,13 @@ class CharacterRuntime:
         self._initiative_max_cooldown: float = float(
             os.environ.get("INITIATIVE_MAX_COOLDOWN_SECONDS") or 1200.0
         )
+        # "He spoke recently" mode: pick up the live thread instead of reading a memory
+        # note at him. Measured 2026-09-12: initiative replies shared content with the
+        # user's last message in only 8% of cases (normal replies: 36%), and the note
+        # itself was lexically detached from it 100% of the time.
+        self._initiative_continue_thread_seconds: float = float(
+            os.environ.get("INITIATIVE_CONTINUE_THREAD_SECONDS") or 600.0
+        )
         self._initiative_queue = InitiativeQueue()
         self._turn_lock = None
         self._runtime_idle = True
@@ -367,6 +374,22 @@ class CharacterRuntime:
             self._initiative_cooldown, self._initiative_escalation, self._initiative_max_cooldown
         )
 
+    def _initiative_continue_thread(self, recent_summary: str) -> bool:
+        """Is she interrupting a live conversation, or breaking a silence?
+
+        Two situations the runtime used to treat as one. Breaking a silence with a
+        memory thread is CORRECT ("you still owe me that dessert"); interrupting two
+        minutes after he spoke with a memory thread is the disconnect the user
+        reported. Only the second one switches the prompt over.
+        """
+        if not recent_summary:
+            return False
+        checker = self.initiative_checker
+        last = float(getattr(checker, "_last_interaction", 0.0) or 0.0) if checker is not None else 0.0
+        if last <= 0:
+            return False
+        return (time.time() - last) < self._initiative_continue_thread_seconds
+
     def _start_initiative_drain(self):
         """Schedule the initiative drain loop on the current event loop.
 
@@ -527,6 +550,7 @@ class CharacterRuntime:
             language=char_lang,
             recent_conversation=recent_summary,
             current_time=current_time_context(),
+            continue_thread=self._initiative_continue_thread(recent_summary),
         )
 
         initiative = {

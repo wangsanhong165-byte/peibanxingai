@@ -348,6 +348,53 @@ def check_near_repeat(turn: dict, recent_replies: Iterable[str] = (), min_chars:
     )
 
 
+# ── context linkage: containment + a control distribution ───────────────────
+#
+# The first attempt at "does she connect to what he just said" used a character-level
+# longest common substring and reported "99% weak" — useless, because natural
+# conversation does not have to share characters, so the metric could not tell
+# "picked up the thread" from "ignored it". It was declared invalid and then, worse,
+# the only metric that DID work (cadence) silently took over the priority — the user
+# caught that. This is the replacement, and its 口径 is deliberately comparative:
+# the same number is computed for ORDINARY replies, which answer him by construction,
+# so the gap means something and the absolute value does not.
+STOP_CHARS = set(
+    "的了是我你他她它们不在都还很就也把被和与对会要能可以这那有些个吗呢啊吧嘛哦呀嗯哼"
+    "一二三四五六七八九十上下前后什么怎么为因为所以但是不过然后现在时候一点没别让给"
+    "好起来去做说想看听知道觉得真的吗哈嘿哎呀哪谁多少"
+)
+
+
+def content_bigrams(text: str) -> set[str]:
+    """Topical 2-char windows (function characters removed) + Latin/digit tokens."""
+    cleaned = "".join(ch if (ch.isalnum() or "\u4e00" <= ch <= "\u9fff") else " " for ch in text)
+    grams = {
+        cleaned[i:i + 2]
+        for i in range(len(cleaned) - 1)
+        if all("\u4e00" <= c <= "\u9fff" for c in cleaned[i:i + 2])
+        and not (set(cleaned[i:i + 2]) & STOP_CHARS)
+    }
+    grams |= {
+        word.lower() for word in cleaned.split()
+        if len(word) > 1 and any(c.isascii() and c.isalnum() for c in word)
+    }
+    return grams
+
+
+def linkage_containment(reply: str, reference: str) -> float:
+    """Share of the reply's topical bigrams that came from `reference` (0..1)."""
+    grams = content_bigrams(reply)
+    if not grams or not reference.strip():
+        return 0.0
+    return len(grams & content_bigrams(reference)) / len(grams)
+
+
+def is_synthetic_prompt(text: str) -> bool:
+    """Test prompts typed into the app pollute the reference distribution."""
+    markers = ("请只用", "不要描述", "用一句话", "回应这份", "只回答", "输出JSON", "system prompt")
+    return any(marker in text for marker in markers)
+
+
 def _longest_common(left: str, right: str) -> tuple[int, str]:
     """Longest common substring via difflib (C-implemented: a hand-rolled DP over
     ~500 turns x 3 comparisons was too slow to run interactively)."""
