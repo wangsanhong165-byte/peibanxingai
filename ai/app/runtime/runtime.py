@@ -31,6 +31,7 @@ from app.runtime.character_turn import (
 from app.runtime.initiative import InitiativeCandidate, InitiativeQueue
 from app.runtime.pipeline import Pipeline
 from app.runtime.prompts import build_initiative_prompt
+from app.runtime.provider_backoff import provider_backoff, should_dispatch_initiative
 from app.runtime.state_store import state_store
 
 logger = logging.getLogger("character_runtime")
@@ -374,9 +375,18 @@ class CharacterRuntime:
         import asyncio
         while True:
             await asyncio.sleep(0.5)
-            candidate = self._initiative_queue.pop_next(
-                runtime_idle=self._runtime_idle and not self._user_input_active
-            )
+            # A provider that cannot answer must not be hammered: measured
+            # 2026-09-12, 188 initiative turns were fired into a dead LLM during a
+            # balance outage. While the breaker is armed the candidate is LEFT IN
+            # THE QUEUE — pop_next() removes it, so popping would destroy the
+            # pending initiative rather than defer it.
+            if not should_dispatch_initiative(
+                provider_backoff,
+                runtime_idle=self._runtime_idle,
+                user_input_active=self._user_input_active,
+            ):
+                continue
+            candidate = self._initiative_queue.pop_next(runtime_idle=True)
             if candidate is None:
                 continue
             try:
@@ -819,6 +829,16 @@ class CharacterRuntime:
                 turn.telemetry.record("turn.completed", duration_ms=turn.metrics.get("e2e_latency_ms"))
         else:
             self.character_self.rollback_turn()
+            # Arm the initiative breaker on fatal provider codes (402/401/429/503…).
+            # Only initiative is gated — a user's own turn must always be attempted.
+            armed_code = str(getattr(turn.error, "code", "") or "")
+            armed_seconds = provider_backoff.arm(armed_code, str(turn.error or ""))
+            if armed_seconds:
+                logger.warning(
+                    "Provider backoff armed on %s — initiative paused for %ss",
+                    armed_code, armed_seconds,
+                )
+                turn.warnings.append(f"provider_backoff_armed:{armed_code}")
             if turn.telemetry:
                 turn.telemetry.record("turn.failed", error_code=turn.error.code if turn.error else "unknown", metadata={"message": str(turn.error) if turn.error else ""})
         turn.metrics["e2e_latency_ms"] = (time.perf_counter() - started_at) * 1000
