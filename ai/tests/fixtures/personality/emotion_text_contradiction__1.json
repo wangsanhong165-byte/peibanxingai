@@ -1,44 +1,66 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "turn_c0bde489-2de7-4e1d-b34e-378889992add",
+    "turnId": "turn_69fc8ef6-f012-455b-8d42-e092598dc20d",
     "phase": "completed",
     "origin": "user",
-    "createdAt": 1787567121.1750085,
+    "createdAt": 1787588864.6633615,
     "expects": "emotion_text_contradiction"
   },
   "input": {
-    "text": "你怎么这么确定",
-    "inputMode": null,
+    "text": "你欺负我，你要和我玩游戏，不然不理你了",
+    "inputMode": "text",
     "visual": {
       "hasVisionInput": false
     }
   },
   "response": {
-    "text": "哼，我当鲸鱼这么多年，海里那些影子可没少见过，我亲眼撞见的还能有假？",
+    "text": "好好好，我不欺负你了，乖乖陪你玩。你想玩啥呀？我陪你玩到尽兴为止，可不能再生气了哦~",
     "segments": [
       {
-        "text": "哼，我当鲸鱼这么多年，海里那些影子可没少见过，我亲眼撞见的还能有假？",
-        "emotion": "playful",
+        "text": "好好好，我不欺负你了，乖乖陪你玩。",
+        "emotion": "neutral",
         "behavior": "speak",
         "attention": "user",
-        "energy": 0.6,
+        "energy": 0.5,
         "intensity": 0.5,
         "contextTags": [
-          "ghost"
+          "semantic_recovery"
+        ]
+      },
+      {
+        "text": "你想玩啥呀？",
+        "emotion": "neutral",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.5,
+        "intensity": 0.5,
+        "contextTags": [
+          "semantic_recovery"
+        ]
+      },
+      {
+        "text": "我陪你玩到尽兴为止，可不能再生气了哦~",
+        "emotion": "angry",
+        "behavior": "speak",
+        "attention": "user",
+        "energy": 0.75,
+        "intensity": 0.68,
+        "contextTags": [
+          "semantic_recovery"
         ]
       }
     ]
   },
   "performance": {
-    "emotion": "playful",
+    "emotion": "angry",
     "leak": null,
     "behavior": "speak",
     "attention": "user",
-    "energy": 0.6,
-    "intensity": 0.6,
+    "energy": 0.75,
+    "intensity": 0.78,
     "contextTags": [
-      "ghost"
+      "semantic_recovery"
     ]
   },
   "memory": {
@@ -51,5 +73,7 @@
   "tools": {
     "calls": []
   },
-  "warnings": []
+  "warnings": [
+    "assistant_reply_semantic_recovered"
+  ]
 }

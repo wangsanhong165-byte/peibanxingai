@@ -1,38 +1,38 @@
 {
   "_fixture": {
     "frozenFrom": "data/runtime/turns.db",
-    "turnId": "5dab7f6b14814eceb7d8ad97b772a579",
+    "turnId": "turn_9c589312f2eb46c2",
     "phase": "completed",
     "origin": "user",
-    "createdAt": 1789184433.7242405,
+    "createdAt": 1789055323.6093867,
     "expects": "emotion_text_contradiction"
   },
   "input": {
-    "text": "What do you remember about our recent conversation?",
+    "text": "现在几点了？",
     "inputMode": "text",
     "visual": {
       "hasVisionInput": false
     }
   },
   "response": {
-    "text": "哼，你那些老把戏我可都记着呢——隔三差五问我爱吃什么，甜的还是咸的，能连着问三四遍，当饭吃啊？ ……还有半夜拉着我给你讲小熊猫，讲了两遍还不够。哦对，你说要亲手做甜点给我的那份，到现在也没影儿呢，别以为我忘了。",
+    "text": "现在都23点48了啦，星期四——都快半夜十二点了哦。 这么晚还不睡，是想让我陪你熬夜吗……早点休息啦，笨蛋。",
     "segments": [
       {
-        "text": "哼，你那些老把戏我可都记着呢——隔三差五问我爱吃什么，甜的还是咸的，能连着问三四遍，当饭吃啊？",
+        "text": "现在都23点48了啦，星期四——都快半夜十二点了哦。",
         "emotion": "pout",
         "behavior": "speak",
         "attention": "user",
-        "energy": 0.6,
-        "intensity": 0.55,
+        "energy": 0.5,
+        "intensity": 0.6,
         "contextTags": []
       },
       {
-        "text": "……还有半夜拉着我给你讲小熊猫，讲了两遍还不够。哦对，你说要亲手做甜点给我的那份，到现在也没影儿呢，别以为我忘了。",
+        "text": "这么晚还不睡，是想让我陪你熬夜吗……早点休息啦，笨蛋。",
         "emotion": "calm",
         "behavior": "speak",
         "attention": "user",
         "energy": 0.4,
-        "intensity": 0.45,
+        "intensity": 0.4,
         "contextTags": []
       }
     ]
@@ -42,8 +42,8 @@
     "leak": null,
     "behavior": "speak",
     "attention": "user",
-    "energy": 0.6,
-    "intensity": 0.55,
+    "energy": 0.5,
+    "intensity": 0.6,
     "contextTags": []
   },
   "memory": {
@@ -56,8 +56,5 @@
   "tools": {
     "calls": []
   },
-  "warnings": [
-    "tsundere_leak_derived",
-    "tts.failed:HTTPConnectionPool(host='127.0.0.1', port=19203): Max retries exceede"
-  ]
+  "warnings": []
 }

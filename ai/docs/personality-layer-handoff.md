@@ -796,6 +796,34 @@ __personalityTelemetry.expressionFallbacks()
 ③ n=6 轮/臂、每臂 10–12 段、单次运行，**未复测**；④ 要**重启**才生效。
 → 已进 `docs/performance-visual-review-queue.md` 第 8 条，等你的眼睛。
 
+### 10.10 判据自纠：`emotion_text_contradiction` 的 68% 是**我的词表误报**（2026-09-12 晚）
+
+**触发**：intensity 落地后你聊了 5 轮，改后窗口里 `emotion_text_contradiction` 命中 **3/6 = 50%**（基线 7.5%）——
+看着像"新改动把她的文本与表情搞矛盾了"。**逐条读原文后，三条全是我的词表在误报**：
+
+| 时间 | emotion | 我判它矛盾的理由 | 她实际说的 | 真相 |
+|---|---|---|---|---|
+| 22:40 | pout | "文本偏正" | ……是答应了什么呀……还欠我一份亲手做的**甜点**吧？ | "**甜**点"是名词，被我当正面词 |
+| 22:41 | pout | "文本偏正" | ……是认了那份亲手做的**甜点**，还是又在糊弄我 | 同上 |
+| 22:43 | joyful | "文本偏负" | **哼**……不过你还记得我点的焦糖布丁，这份心意我先记着了 | "**哼**"是她的**口癖**；这轮正是口是心非在正常工作 |
+
+**量化（全量 264 个有 segments 的轮次）**：`emotion_text_contradiction` 共 40 轮命中，其中
+**27 轮（68%）含已知误报类** —— **23 轮**源于"哼"（它出现在 **101/264 = 38%** 的回复里）、**6 轮**源于"甜点/甜品"。
+
+**修正**（`scripts/personality_checks.py`）：删掉裸 `甜`（保留 `好甜/太甜`）、`哼`、`才没有`/`才不`；
+`tests/test_personality_checks.py` 为每个被删项加一条**负例**，防它们被重新加回。
+
+**更正后的数：40 → 23（−42%）**。⚠️ 我原先在注释里写的"上限应为 13"是**错的**：
+删掉一个负面词会让句子的**净极性翻号**，从而**制造新的命中**（40−27≠13）。
+所以**残余的 23 仍是未核实的线索**，抽查里还有疑似误报（如 angry 轮里出现的"谢谢"）。
+⇒ 那个"文本/表情矛盾 7.4%"应读作 **4.6%**（同口径），但**两个数都不能当她好坏的判决**，只能当**线索密度**。
+
+**同窗口的生产硬数据**（22:37:50 重启后 6 轮，`--by-launch`）：energy 恰 0.5 **0/6**、intensity 恰 0.5 **0/6**、
+`default_dials` **0**；intensity 按情绪分开（pout 0.6 / surprised 0.65 / joyful 0.8）。**n=6，只能说明方向与离线一致。**
+
+**人类判读（第一条）**：判读者 = 用户；时间 2026-09-12 22:39–22:43；**看的是 22:37:50 重启版（含 `d8ccf7f`）**；
+判据 = 主观一两句；n = 5 轮；结论 = **"还行"**。⇒ 它能说明"**没有明显坏掉**"，**不能**说明"更好"。
+
 ## 附：本文件的续表（§9 用）
 
 | 日期 | 层 | 改动 | 冻结输入 | 判读 | 结论 | 回滚 |
@@ -807,4 +835,4 @@ __personalityTelemetry.expressionFallbacks()
 | 2026-09-12 01:xx（实现轮 4） | **行为（一处）+ 测试** | ① 落地 §10.3 的 A/B 结论：`prompt_compiler.py` 第 10 条示例的 `energy` 改为 5 个不同取值（intensity/attention 一字未动）；② 新增 `TestExampleValuesAreTheRealAnchor` 2 例（防压平 + attention 特征）；③ 把 4 个孤儿测试接进 `package.json` | 10 条真实用户消息冻结两臂（`.tmp/ab-frozen-inputs.json`）+ 20 次真实 LLM 调用 | 机器可判：energy 恰为 0.5 从 **62%→29%**、不同取值 3→6、mean 0.49→0.51；对照 intensity 62%→65%、attention 17/17 全 user；**pytest 1019 passed/30 skipped/0 failed**、前端 **52 文件 0 失败** | 试点 n=10×2，文本好坏**未由人判**；这是"改声音"，重启后需你自己听/读再定去留 | `git checkout -- app/runtime/prompt_compiler.py frontend/package.json` + 删该测试类 |
 | 2026-09-12 12:xx（实现轮 5） | 观测层 / 判读工具 / 收尾 | ① **生产级离线 harness** `.tmp/ab-offline.py`（真 LLM + 全流程 + 独立沙箱 + raw spy）并跑出 §10.4 的结论；② `docs/personality-rubric.md`（可填 rubric）+ `scripts/personality_blind.py`（匿名盲测表 + key）+ 8 例测试；③ `.tmp/audit_pytest_plugin.py` **提升为 `scripts/sandbox_pytest_plugin.py`**（原文件埋在 gitignore 里、全仓无引用）；④ `PERFORMANCE_AUDIT.md` 加过时横幅 | 10 条真实用户消息冻结；两臂各 8 轮真 LLM 调用（共 24 次，含 legacy 臂） | 机器可判：模型原始 energy 钉死率 flat **86%** vs landed **21%**；复合情绪在两臂都出现（4/14、5/14），**修复前 validator 会 1:1:1 吃掉**（raw 1 段 → post 0 段 → `emotion_coerced:1`）；**pytest 1032 passed/30 skipped/0 failed**（含并行工作线新增的 5 个）、前端 52 文件 0 失败 | 离线 harness **代码路径生产级、上下文不是**（leak 率 38% vs 生产 2.6% ⇒ 绝对率不可外推）；盲测表**尚未有人判读** | 删 `.tmp/ab-offline*.py`、`scripts/personality_blind.py`、`docs/personality-rubric.md`、`tests/test_personality_blind.py`；`PERFORMANCE_AUDIT.md` 用 git 还原 |
 | 2026-09-12 13:xx（实现轮 6） | 观测层 / 词表 / 决定 | ① `attention` 语义读清并锁成测试（**决定不动**，理由见 §10.7）；② 新增 `config/emotion_vocabulary.json` 作情绪集合的单一真值 + 前后端双向锁 + 双向负向验证；③ 新增 `frontend/src/ui/telemetry-sink.ts`（两条 0 订阅方流的消费者）+ 在 `main.tsx` 安装 + 挂 `window.__personalityTelemetry` | 无 LLM 调用（纯代码/测试） | **pytest 1033 passed/30 skipped/0 failed**；前端 **55 文件 0 失败**；`tsc --noEmit` exit 0；删 `love` 的负向验证两边都红、还原即绿 | VAD 数值分歧**故意未统一**（63/69 格不同，统一=发明真值）→ 进 §10.1；**前端两处改动需 `npm run build` 才生效，本轮未部署** | 删 `config/emotion_vocabulary.json`、`frontend/src/ui/telemetry-sink*.ts`、`attention-semantics.test.ts`、`emotion-vocabulary-sync.test.ts`；`main.tsx`/`package.json` 用 git 还原 |
-| 2026-09-12 16:xx（实现轮 7） | 判据库 / 规则遵守率 / fixture / **诊断** | ① 提升离线 harness 为 `scripts/personality_ab.py`（并改成**可注册变换臂**，一个臂一个变量）；② `scripts/personality_checks.py` 10 条机械判据 + 报告接入（缺陷分类 + 规则遵守率 + 按重启自动切分改前改后）；③ 冻结 fixture 语料 17 条 + runner；④ VAD 优先级锁；⑤ `tests/test_personality_ab_arms.py` 把"一次只动一样"变成**机器强制**；⑥ §10.8 的 intensity 诊断（5 臂） | 500 轮真实 trace（只读）+ 5 臂 × 6 输入真 LLM 调用 | **pytest 1080 passed/30 skipped/0 failed**、前端 56 文件 0 失败；缺陷计数：default_dials 44、inert_context_tags 50、emotion_text_contradiction 37、over_length 13…，rule 6 违反 26.4%；intensity 诊断：档位边界是磁铁（83%→33%），示例是承重的（压平后 100%/单值），模板无效果 | **纠正了我自己一个错推断**（"示例不是 intensity 的锚"是错的）；候选修法**指标达标但行为没变丰富**（范围仍 0.35–0.55）⇒ **未落地**，进 §10.1 待你定；一个未受控观察（energy 也变 0%）未复测 | 删 `scripts/personality_{checks,ab,ab_compare,fixture_*}.py`、`tests/fixtures/personality/`、三个新测试文件；`personality_report.py`/`package.json` 用 git 还原 |
+| 2026-09-12 16:xx（实现轮 7） | 判据库 / 规则遵守率 / fixture / **诊断** | ① 提升离线 harness 为 `scripts/personality_ab.py`（并改成**可注册变换臂**，一个臂一个变量）；② `scripts/personality_checks.py` 10 条机械判据 + 报告接入（缺陷分类 + 规则遵守率 + 按重启自动切分改前改后）；③ 冻结 fixture 语料 17 条 + runner；④ VAD 优先级锁；⑤ `tests/test_personality_ab_arms.py` 把"一次只动一样"变成**机器强制**；⑥ §10.8 的 intensity 诊断（5 臂） | 500 轮真实 trace（只读）+ 5 臂 × 6 输入真 LLM 调用 | **pytest 1080 passed/30 skipped/0 failed**、前端 56 文件 0 失败；缺陷计数：default_dials 44、inert_context_tags 50、emotion_text_contradiction 37（**该数后被证为虚高 42%，见 §10.10**）、over_length 13…，rule 6 违反 26.4%；intensity 诊断：档位边界是磁铁（83%→33%），示例是承重的（压平后 100%/单值），模板无效果 | **纠正了我自己一个错推断**（"示例不是 intensity 的锚"是错的）；候选修法**指标达标但行为没变丰富**（范围仍 0.35–0.55）⇒ **未落地**，进 §10.1 待你定；一个未受控观察（energy 也变 0%）未复测 | 删 `scripts/personality_{checks,ab,ab_compare,fixture_*}.py`、`tests/fixtures/personality/`、三个新测试文件；`personality_report.py`/`package.json` 用 git 还原 |

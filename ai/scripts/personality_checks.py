@@ -65,15 +65,30 @@ CLAIM_SEARCHED = re.compile(r"(我(?:搜到|搜到了|查到|查到了|搜索到
 CLAIM_REMEMBER = re.compile(r"(我(?:记得|想起|想起来)|你(?:上次|之前|那天)(?:说|提)过)")
 
 # negation-aware polarity (deliberately small; a hit list, not a sentiment engine)
+#
+# Three entries were REMOVED on 2026-09-12 after measuring their false positives on
+# the real corpus:
+#   * bare "甜" matched 甜点/甜品/甜食 (dessert — a noun)
+#   * "哼" is her verbal TIC: it appears in 101 of 264 turns (38%), including joyful
+#     ones, so counting it as negative is noise
+#   * "才没有"/"才不" are DENIALS, not sentiments ("才没有不开心" means the opposite)
+# Of the `emotion_text_contradiction` hits the old list produced, 27 of 40 (68%) came
+# from these classes. After removing them the count went **40 -> 23** (-42%): a naive
+# subtraction predicted 13, but dropping a negative word can FLIP a sentence's net
+# polarity and manufacture a new hit, so the residual 23 are still unverified LEADS
+# (spot-checks show further likely false positives, e.g. sarcastic 谢谢 on an angry
+# turn). Treat this check as a lead generator, never a verdict. Guard against
+# re-adding the removed entries: tests/test_personality_checks.py has one negative
+# case per removed entry.
 POSITIVE_WORDS = (
     "开心", "高兴", "快乐", "喜欢", "最爱", "幸福", "满足", "舒服", "温暖", "期待",
     "兴奋", "惊喜", "谢谢", "感谢", "放心", "安心", "真棒", "太棒", "真好", "好香",
-    "好吃", "甜", "可爱", "撒娇", "陪着你", "陪你", "愿意",
+    "好吃", "好甜", "太甜", "可爱", "撒娇", "陪着你", "陪你", "愿意",
 )
 NEGATIVE_WORDS = (
     "难过", "伤心", "哭", "委屈", "生气", "恼", "讨厌", "烦", "累", "疲惫", "孤独",
     "寂寞", "害怕", "担心", "焦虑", "痛", "失望", "沮丧", "郁闷", "抱歉", "对不起",
-    "不敢", "不想", "懒得", "哼", "才没有", "才不", "不许",
+    "不敢", "不想", "懒得", "不许",
 )
 NEGATORS = ("不", "没", "别", "无", "莫", "勿")
 

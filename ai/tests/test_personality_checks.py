@@ -136,6 +136,20 @@ class TestPolarity(unittest.TestCase):
         self.assertEqual(self.m.polarity("我不开心"), 0, "'不开心' 不是开心")
         self.assertEqual(self.m.polarity("别难过啦"), 0, "'别难过' 不是难过")
 
+    def test_dessert_is_not_a_positive_sentiment(self) -> None:
+        """MEASURED false positive (6/40 baseline hits): 甜点 is a noun."""
+        self.assertEqual(self.m.polarity("我想吃甜点"), 0)
+        self.assertEqual(self.m.polarity("焦糖布丁和甜品都行"), 0)
+        self.assertEqual(self.m.polarity("这个好甜呀"), 1, "'好甜' 仍然是正面")
+
+    def test_her_verbal_tic_is_not_negative(self) -> None:
+        """MEASURED false positive (23/40 baseline hits): 哼 appears in 38% of turns."""
+        self.assertEqual(self.m.polarity("哼，随你便吧"), 0)
+        self.assertEqual(self.m.polarity("哼"), 0)
+
+    def test_denials_are_not_sentiments(self) -> None:
+        self.assertEqual(self.m.polarity("我才没有不开心呢"), 0)
+
     def test_comfort_reply_is_not_negative(self) -> None:
         self.assertEqual(self.m.polarity("好啦好啦，别生气了嘛，我陪你聊"), 1)
 
@@ -172,6 +186,19 @@ class TestContradiction(unittest.TestCase):
     def test_does_not_fire_for_neutral(self) -> None:
         self.assertIsNone(
             self.m.check_emotion_text_contradiction(_turn("我今天真的好开心呀！", emotion="neutral"))
+        )
+
+    def test_does_not_fire_for_her_verbal_tic(self) -> None:
+        """MEASURED false positive on a real 2026-09-12 production turn.
+
+        Reply opened with 哼 (a tic) while the emotion was genuinely joyful — the
+        old list read 哼 as negative and reported a contradiction that was really
+        口是心非 working as designed.
+        """
+        self.assertIsNone(
+            self.m.check_emotion_text_contradiction(
+                _turn("哼……不过你还记得我点的焦糖布丁，这份心意我先记着了。", emotion="joyful")
+            )
         )
 
 
