@@ -488,8 +488,12 @@ class CharacterRuntime:
         # the initiative prompt reuses the same summary afterwards.
         recent_summary = ""
         recent_texts: list[str] = []
+        thread_texts: list[str] = []
         if self.conversation is not None:
-            history = self.conversation.get_history(limit=4)
+            # Fetch MORE than the prompt needs. The prompt keeps its familiar 4-message
+            # window; topic selection gets a wider view, because a thread discussed two
+            # exchanges ago was invisible to both the freshness and relevance logic.
+            history = self.conversation.get_history(limit=10)
             turns = []
             for msg in history:
                 role = msg.get("role", "")
@@ -498,8 +502,14 @@ class CharacterRuntime:
                     label = "User" if role == "user" else "You"
                     turns.append(f"{label}: {content[:200]}")
                     recent_texts.append(content)
+                    if role == "user":
+                        thread_texts.append(content)
             if turns:
                 recent_summary = "\n".join(turns[-4:])
+
+        # One decision, two uses: it picks the prompt shape AND whether topic
+        # selection is told what he just said.
+        continue_thread = self._initiative_continue_thread(recent_summary)
 
         memory_topic = None
         if store is not None:
@@ -507,8 +517,15 @@ class CharacterRuntime:
             if self._initiative_memory_selector is None:
                 self._initiative_memory_selector = InitiativeMemorySelector(store)
             memory_topic = self._initiative_memory_selector.select(
-                char_id, recent_texts=recent_texts or None
+                char_id,
+                recent_texts=recent_texts or None,
+                thread_texts=(thread_texts[-2:] or None) if continue_thread else None,
             )
+        # ONLY a memory note may become a topic. `candidate["topic"]` is an internal
+        # identifier ("user_availability", "relationship milestone 0.1") that used to
+        # be handed to the model as `要提及的话题` whenever no note survived the
+        # filters — junk in the prompt, and it made a bad topic look deliberate.
+        topic_for_prompt = ""
         if memory_topic:
             candidate = dict(candidate)
             topic_text = str(memory_topic["topic"])
@@ -524,6 +541,11 @@ class CharacterRuntime:
             candidate["topic"] = topic_text
             candidate["memory_reason"] = memory_topic["reason"]
             candidate["memory_id"] = memory_topic["memory_id"]
+            topic_for_prompt = topic_text
+        elif continue_thread:
+            logger.debug(
+                "Initiative: no note is relevant to the live thread — continuing it instead"
+            )
 
         # Step 3: use the same explicit reply language as normal turns.  A
         # character may expose translated display names without wanting to
@@ -544,13 +566,13 @@ class CharacterRuntime:
         from app.utils.temporal import current_time_context
 
         prompt = build_initiative_prompt(
-            candidate["type"], candidate["topic"],
+            candidate["type"], topic_for_prompt,
             activity=ctx.get("activity", ""),
             app_name=ctx.get("context", ""),
             language=char_lang,
             recent_conversation=recent_summary,
             current_time=current_time_context(),
-            continue_thread=self._initiative_continue_thread(recent_summary),
+            continue_thread=continue_thread,
         )
 
         initiative = {

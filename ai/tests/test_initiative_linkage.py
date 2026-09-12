@@ -100,10 +100,20 @@ class TestModeSelection(unittest.TestCase):
         self.assertFalse(runtime._initiative_continue_thread("User: x"))
 
     def test_wiring_is_present(self) -> None:
-        """A prompt branch nobody passes is dead code."""
+        """A prompt branch nobody passes is dead code.
+
+        The invariant is not the exact call shape (it moved from an inline call to a
+        local variable when topic selection started sharing the same decision): the
+        mode passed to the prompt must come from `_initiative_continue_thread`, and
+        the same flag must gate whether topic selection is told the live thread.
+        """
         source = (pathlib.Path(__file__).resolve().parents[1]
                   / "app" / "runtime" / "runtime.py").read_text("utf-8")
-        self.assertRegex(source, r"continue_thread=self\._initiative_continue_thread\(")
+        self.assertIn("continue_thread=continue_thread,", source,
+                      "the prompt must receive the computed mode")
+        self.assertRegex(source, r"continue_thread = self\._initiative_continue_thread\(")
+        self.assertIn("thread_texts=(thread_texts[-2:] or None) if continue_thread else None", source,
+                      "topic selection must be told the thread only when interrupting")
 
 
 if __name__ == "__main__":

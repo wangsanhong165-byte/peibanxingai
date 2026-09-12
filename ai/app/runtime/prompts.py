@@ -62,8 +62,9 @@ def build_initiative_prompt(
         if continue_thread:
             # The note is a reason to speak, not a script. Labelling it as the topic
             # to mention is what produced replies that read as reciting a note.
-            parts.append(f"为什么会想说（只是由来，不是要你照念的句子）: {topic}")
-        else:
+            if topic:
+                parts.append(f"为什么会想说（只是由来，不是要你照念的句子）: {topic}")
+        elif topic:
             parts.append(f"要提及的话题: {topic}")
         if activity:
             al = {"coding": "在写代码", "writing": "在写作",
@@ -88,8 +89,9 @@ def build_initiative_prompt(
         if current_time:
             parts.append(f"[Current time] {current_time}")
         if continue_thread:
-            parts.append(f"Why you feel like speaking (a reason, NOT a line to recite): {topic}")
-        else:
+            if topic:
+                parts.append(f"Why you feel like speaking (a reason, NOT a line to recite): {topic}")
+        elif topic:
             parts.append(f"Topic to mention: {topic}")
         if activity:
             al = {"coding": "coding", "writing": "writing",
