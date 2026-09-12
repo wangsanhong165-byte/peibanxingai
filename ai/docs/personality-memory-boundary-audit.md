@@ -119,11 +119,28 @@
 
 ## 3. 此刻的活碰撞面（未提交改动）
 
-| 归属 | 文件 |
+> ### ⚠️ 更正（2026-09-12 15:5x）：下面那张表的"归属"列**是推断，且已被证伪**
+>
+> 初版的归属是从 `git status` + 我自己的知识**推断**的，不是证据 —— 因为 `1cb19de` 那次快照
+> 把两条线（其实三条）的改动一起提交了，**从 git 反推归属不可靠**。
+> 记忆线随后公布了自己的确切文件清单（写在交接文档 §"记忆线改过的确切文件清单"里），据此：
+>
+> - `app/runtime/steps/tts_step.py`、`stream_reply.py`、`turn_stream.py`、`test_decision_streaming.py`、
+>   `test_turn_stream_delivery.py` —— **既不是我改的，也不在记忆线的清单里**。
+> - 用 **diff 内容**复核（这才是证据）：`server.py` 是 `_prewarm_first_turn`（启动预热），
+>   `decision_step.py` 是 `eager_text` 提前送达策略，`tts_step.py` 是 `_stream_text` ——
+>   它们是一整套**流式/提前送达**改动，属于**第三条工作线**。
+>
+> ⇒ **结论：这棵树至少有三个写手。** 任何"人格线 vs 记忆线"的二分归属都是不完整的；
+> 尤其 `app/runtime/**` 名义上归人格线，而第三条线此刻正在其中写代码。
+> **本文件其余结论（"`app/memory/**` 是严格叶子包""五处共享面"）不受影响**，
+> 它们来自 import 图与代码结构，不依赖归属推断。
+
+| 归属（**推断，动手前必须核**） | 文件 |
 |---|---|
-| **人格线（本会话）** | `docs/personality-layer-handoff.md`、`docs/PERFORMANCE_AUDIT.md`、`frontend/package.json`、`frontend/src/main.tsx`、`tests/test_personality_vocabulary.py` + 新增：`config/emotion_vocabulary.json`、`docs/personality-rubric.md`、`frontend/src/ui/telemetry-sink{,.test}.ts`、`frontend/src/character/{attention-semantics,emotion-vocabulary-sync}.test.ts`、`scripts/{personality_blind,sandbox_pytest_plugin}.py`、`tests/test_personality_blind.py` |
-| **记忆线（对方，进行中）** | `app/bridge/server.py`、`app/runtime/steps/tts_step.py`、`app/runtime/stream_reply.py`、`app/runtime/turn_stream.py`、`tests/test_decision_streaming.py`、`tests/test_turn_stream_delivery.py`、`data/tool_settings.json` |
-| **两边都碰** | `app/runtime/steps/decision_step.py`（我加了一行 `ctx.warnings.extend(safe.warnings)`；对方在改流程）；`frontend/package.json`（我加测试清单，对方 12:03 把它快照提交） |
+| 人格线 | `docs/personality-layer-handoff.md`、`docs/PERFORMANCE_AUDIT.md`、`frontend/package.json`、`frontend/src/main.tsx`、`tests/test_personality_vocabulary.py` + 新增：`config/emotion_vocabulary.json`、`docs/personality-rubric.md`、`frontend/src/ui/telemetry-sink{,.test}.ts`、`frontend/src/character/{attention-semantics,emotion-vocabulary-sync}.test.ts`、`scripts/{personality_blind,sandbox_pytest_plugin}.py`、`tests/test_personality_blind.py`（**已于 `769f7ec` 提交**） |
+| **第三条线（流式/提前送达，未命名）** | `app/bridge/server.py`（`_prewarm_first_turn`）、`app/runtime/steps/decision_step.py`（`eager_text`）、`app/runtime/steps/tts_step.py`（`_stream_text`）、`app/runtime/stream_reply.py`、`app/runtime/turn_stream.py`、`tests/test_decision_streaming.py`、`tests/test_turn_stream_delivery.py`、`data/tool_settings.json` |
+| 两边都碰 | `frontend/package.json`（我加测试清单，记忆线 12:03 把它快照提交）；`app/runtime/steps/decision_step.py`（我的一行已在 `1cb19de` 里提交，现在的脏 diff 是第三条线的） |
 
 ### 接口重叠：`ResponseValidator` 现在有两个主人
 

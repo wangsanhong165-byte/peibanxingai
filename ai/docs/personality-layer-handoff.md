@@ -7,8 +7,15 @@
 > 任何 `git checkout / restore / stash / reset` 都会**静默抹掉另一方的工作**。
 >
 > **约定（双方遵守）**
-> 1. **地盘划分**：记忆层那条线负责 `app/memory/**`、`scripts/**`、`docs/memory-personality-audit-*.md`；
->    人格层这条线负责 `app/runtime/**`、`docs/personality-layer-handoff.md`。
+> 1. **地盘划分（2026-09-12 15:55 修订）**：记忆层那条线负责 `app/memory/**` 与记忆相关
+>    `scripts/`、`tests/`、`docs/memory-personality-audit-*.md`；
+>    **人格层（本文件这条线，已由用户确认由它负责整层）**负责 `app/runtime/**`、
+>    `app/domain/character/**`、`frontend/src/**`（**含表演侧 `character/performance/**`**）、
+>    `docs/personality-*.md`、`config/{avatar_profiles,live2d_models,emotion_vocabulary.json}`。
+>    ⚠️ **`scripts/`、`docs/` 不按目录整片归属，按文件名分**——此前写"记忆层负责 `scripts/**`"是错的：
+>    那会吃掉人格线的 `scripts/personality_report.py`、`personality_blind.py`、
+>    `sandbox_pytest_plugin.py`，以及 `docs/personality-rubric.md`、
+>    `docs/personality-memory-boundary-audit.md`。
 >    **实际重叠（2026-09-12 用 `git diff` 逐文件核实，不是推断）**：记忆层这条线在人格层地盘里**只动过 1 个文件**
 >    —— `app/runtime/steps/emotion_step.py`（23:40，加情绪第三档兜底观测），之后不再碰 `app/runtime/**`。
 >    （此前本节曾写"人格层改过 `app/memory/compiler.py`、`prompts.py`"——**那条是错的**，
@@ -24,6 +31,28 @@
 > 5. **尽快提交一个回滚点**（任一方或用户决定）：117 个未提交改动目前**没有任何恢复点**。
 >    **2026-09-12 已执行**：记忆线提交了快照 `1cb19de`（+ `d28bd44` 补 `frontend/package.json`，
 >    + `e453e88` 合并门槛）。回滚：`git reset --hard 229e8fa` 或 `git revert 1cb19de`。
+>    **人格线基线 `769f7ec`**（2026-09-12 15:55，14 文件 +1076 行）：只提交人格线自有文件，
+>    未触碰他人未提交改动；回滚 `git revert 769f7ec`。
+> 6. ⚠️ **这棵树至少有三个写手，不是两个（2026-09-12 15:5x 用 `git diff` 内容核实）**：
+>    当前未提交的 `app/bridge/server.py`（`_prewarm_first_turn`）、
+>    `app/runtime/steps/decision_step.py`（`eager_text` 提前送达策略）、
+>    `app/runtime/steps/tts_step.py`（`_stream_text`）、`app/runtime/stream_reply.py`、
+>    `app/runtime/turn_stream.py`、`tests/test_decision_streaming.py`、
+>    `tests/test_turn_stream_delivery.py` ——
+>    **按 diff 内容判定：既不是人格线改的，也不在记忆线自己的清单里**（见下面那段清单），
+>    即存在**第三条工作线**（流式/提前送达）。**在它被命名之前，任何"两方划分"都不完整**；
+>    尤其 `app/runtime/**` 名义上归人格线，但这条线此刻正在其中写代码。
+>
+> ### 三处共享面的契约（人格线 ↔ 记忆线，2026-09-12）
+>
+> 出处：`docs/personality-memory-boundary-audit.md`。这三处不是"谁越界"，是**结构上天然共用**，
+> 所以规则是"改之前跑什么"，不是"谁不能碰"：
+>
+> | 共享面 | 记忆线用它做 | 人格/表演侧用它做 | 改动前后的必跑项 |
+> |---|---|---|---|
+> | `app/memory/embedder.py` | 检索、键回填 | 情绪原型闸门 + **残留 idle tint** | `python scripts/personality_report.py`；前端 `residue-idle-tint.test.ts` |
+> | `app/memory/prototypes.py` | —— | 档 3 情绪二次意见（实测走不到）+ **残留匹配（活的）** | 同上；**删/改签名前先 `rg app/runtime frontend/src`** |
+> | `memory.db` 的 `character_states` / `logs` | store 拥有并负责迁移 | 人格连续性（情绪/心情/CharacterSelf）、逐轮转录 | 迁移必须带**哨兵断言**（做法见审计文档 §8.3） |
 >
 > ### 记忆线改过的确切文件清单（2026-09-12，用于消除误指）
 >
