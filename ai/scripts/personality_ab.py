@@ -213,6 +213,13 @@ def _arm_intensity_spread_plausible(text: str) -> str:
     return _replace_example_intensities(text, _SPREAD_VALUES_PLAUSIBLE)
 
 
+
+# REFUTED 2026-09-13: an arm that appended two calm-leaning examples to make the
+# emotion follow the moment. A/B on 8 real inputs: control used 4 distinct emotions
+# (joyful for good news, sad for a bereavement) while the treatment collapsed to 2
+# (pout/calm) and LOST both correct cases. Removed rather than kept as dead weight;
+# the evidence lives in docs/personality-live-probe-findings.md §1.6.
+
 ARMS: dict[str, tuple[str, "Callable[[str], str]"]] = {
     "landed": ("shipped prompt (control)", _arm_landed),
     "flat": ("example energy -> 0.5", _arm_flat_energy),

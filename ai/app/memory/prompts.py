@@ -56,9 +56,12 @@ def system_fact_extraction() -> str:
    宁缺毋滥：只在用户自己明确表现出该特质时才记录，不要从单次对话猜测性格
    preference 只记稳定的好恶；疑问句（如"用户喜欢吃什么"）不得作为任何记忆输出；
    单次发生的事件（今天道歉、被批评、某次对话里的事）用 episode，不用 preference
-6. type 只能是 fact、preference、recent_state、episode、relationship
+6. type 只能是 fact、preference、recent_state、episode
    注意：不要提取 open_loop（未完成话题由系统从 [还悬着] 段自动提取，这里不要输出）
-   维度到 type 的映射：作息习惯、性格特质、身份、长期方向 → fact；
+   也不要提取 relationship / relationship_style：那是**每周反思**（reflection.py）的职责，
+   它先读完一周的记忆才下结论；单次对话只够记具体事例，用 episode
+   维度到 type 的映射：作息习惯、身份、长期方向 → fact；
+   性格特质 → 先记成 episode 里的具体事例，攒够了由每周反思去总结；
    雷区话题、情绪触发点、喜好厌恶 → preference
 7. 不要理会 [还悬着] [现状] [已聊透] 这些结构标记本身，只从内容里提取事实
 8. predicate 表示可被后续事实替换的稳定属性，例如 city、favorite_food、current_project、

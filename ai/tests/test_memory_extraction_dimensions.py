@@ -32,7 +32,14 @@ def test_extraction_prompt_teaches_new_dimensions():
     # Legacy contract from the original prompt must stay intact.
     assert "open_loop" in prompt
     assert "不要提取 open_loop" in prompt
-    assert "fact、preference、recent_state、episode、relationship" in prompt
+    # UPDATED 2026-09-13 (owner go-ahead): trait-level types are no longer offered to
+    # the per-turn extractor. A multi-turn probe showed one conversation — which asked
+    # the same preference question twice — producing two durable verdicts about the
+    # user's character ("用户爱向鲸鱼娘盘问私人偏好…被挡回去后仍会绕回来问"). The prompt's own
+    # rule says "不要从单次对话猜测性格"; this makes the type list agree with it. The
+    # weekly reflection still writes relationship/relationship_style.
+    assert "fact、preference、recent_state、episode" in prompt
+    assert "也不要提取 relationship" in prompt, "the forbidden clause must name the type"
     assert ", open_loop" not in prompt
 
 

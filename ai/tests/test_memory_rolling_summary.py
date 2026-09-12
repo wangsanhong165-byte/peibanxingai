@@ -302,7 +302,10 @@ def test_fact_extraction_prompt_defers_open_loop():
     prompt = system_fact_extraction()
     assert "open_loop" in prompt
     assert "不要提取 open_loop" in prompt
-    assert "fact、preference、recent_state、episode、relationship" in prompt
+    # UPDATED 2026-09-13 (owner go-ahead): relationship/relationship_style are the weekly
+    # reflection's job; see test_memory_extraction_dimensions for the measurement.
+    assert "fact、preference、recent_state、episode" in prompt
+    assert "relationship" in prompt, "still mentioned — as forbidden for this extractor"
     assert ", open_loop" not in prompt  # not in the LLM-emittable list
 
 

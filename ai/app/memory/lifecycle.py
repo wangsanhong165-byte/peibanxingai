@@ -44,6 +44,24 @@ _SINGLE_EVENT_MARKERS = (
 # fact would otherwise be silently retyped into a fake preference.
 _PREFERENCE_WORDS = ("喜欢", "讨厌", "不喜欢", "偏好")
 
+# Trait-level types are the WEEKLY reflection's job (`reflection.py`): it reads a week
+# of memories before concluding anything about the relationship, and it writes through
+# `store.upsert_memory` directly, so it does not pass through here. The per-turn
+# extractor sees one conversation, so its trait verdicts are a single data point
+# wearing the clothes of a character judgement.
+#
+# Measured 2026-09-13 (multi-turn probe): one scripted conversation that asked the same
+# preference question twice produced two durable verdicts —
+#   relationship conf 0.7 "用户爱向鲸鱼娘盘问私人偏好…被挡回去后仍会绕回来问"
+#   relationship conf 0.6 "…常靠反复确认细节（如最喜欢的颜色）来延长聊天"
+# The extractor prompt already said "不要从单次对话猜测性格" and then allowed
+# `relationship` — an instruction nothing enforced. This is the enforcement: the
+# observation is kept, it just stops claiming to be a verdict about who he is.
+# (Owner gave the go-ahead; the two guard tests pinning the old contract were updated
+# in the same commit, with this reasoning recorded there.)
+_TRAIT_TYPES = {"relationship", "relationship_style"}
+_TRAIT_RETYPE = "episode"
+
 
 def normalize_candidate(raw: dict[str, Any]) -> dict | None:
     content = str(raw.get("fact") or raw.get("content") or "").strip()
@@ -53,6 +71,10 @@ def normalize_candidate(raw: dict[str, Any]) -> dict | None:
     memory_type = str(raw.get("type", "fact"))
     if memory_type not in VALID_TYPES:
         memory_type = "fact"
+    if memory_type in _TRAIT_TYPES:
+        # Non-destructive: the observation is kept, it just stops claiming to be a
+        # verdict about who the user is (see _TRAIT_TYPES above).
+        memory_type = _TRAIT_RETYPE
     if _QUESTION_SHAPE.search(content) and (
         memory_type == "preference"
         or (memory_type == "fact" and any(
