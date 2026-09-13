@@ -73,9 +73,18 @@ class MemorySaveStep(Step):
         }
         try:
             from app.runtime.management import get_manager
-            memory_payload["history_uid"] = get_manager().current_history_uid(
-                create=True
-            )
+            if memory_payload.get("synthetic"):
+                # A test/tooling turn must not open a history: `current_history_uid(
+                # create=True)` would otherwise add one entry to the user's history list
+                # every time a probe connects (measured 2026-09-13: the listening-pack run
+                # left a 48-row history of its own). An empty uid keeps the row in the
+                # table for traceability while staying invisible to get_history_list,
+                # which is built from the history index.
+                memory_payload["history_uid"] = ""
+            else:
+                memory_payload["history_uid"] = get_manager().current_history_uid(
+                    create=True
+                )
         except Exception:
             memory_payload["history_uid"] = ""
         try:
