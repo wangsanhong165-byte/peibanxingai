@@ -77,6 +77,10 @@ def main() -> int:
     summary = next((line.strip() for line in out.splitlines() if "轮，字段问题" in line), out[-120:])
     m("字段跨字段一致性（当前时代）", clean, f"scripts/personality_field_audit_cli.py --era now · {summary}")
 
+    code, out = run([PYTHON, "scripts/memory_persona_cleanup.py", "--check"])
+    m("记忆里没有把自己写成 AI/助手（仍在生效的行）", code == 0,
+      "scripts/memory_persona_cleanup.py --check · " + out.strip().splitlines()[-1].strip())
+
     quality_file = ROOT / ".tmp" / "emotion-control.json"
     if quality_file.exists():
         code, out = run([PYTHON, "-c",
