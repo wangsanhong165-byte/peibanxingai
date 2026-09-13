@@ -283,6 +283,9 @@ class RuntimeManager:
                 result.append({
                     "uid": uid,
                     "latest_message": info.get("latest_message"),
+                    # A user-set name. Without one the UI can only show a snippet of the
+                    # last message, which is why a long list of sessions all looked alike.
+                    "title": info.get("title"),
                     "timestamp": info.get("timestamp", ""),
                 })
         result.sort(key=lambda x: x["timestamp"], reverse=True)
@@ -343,6 +346,25 @@ class RuntimeManager:
             pass
 
         return {"history_uid": uid}
+
+    def rename_history(self, history_uid: str, title: str) -> dict:
+        """Set (or clear, with an empty string) the name of one history.
+
+        The name lives in the history index next to `latest_message`, so the list can show
+        a real name instead of a snippet of whatever was said last. Same ownership rule as
+        loading/deleting: only the ACTIVE character's histories can be renamed.
+        """
+        cleaned = " ".join(str(title or "").split())[:60]
+        with self._history_lock:
+            info = self._history_index.get(history_uid)
+            if info is None or str(info.get("character_id", "")) != self.get_character_id():
+                raise KeyError(f"history not found for active character: {history_uid}")
+            if cleaned:
+                info["title"] = cleaned
+            else:
+                info.pop("title", None)
+            self._save_index()
+        return {"history_uid": history_uid, "title": cleaned}
 
     def delete_history(self, history_uid: str) -> dict:
         """Delete a history by UID. Returns success status."""

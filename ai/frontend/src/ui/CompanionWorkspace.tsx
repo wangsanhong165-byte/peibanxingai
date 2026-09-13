@@ -55,6 +55,7 @@ export interface CompanionWorkspaceProps {
   onInterrupt: () => void
   onLoadHistory: (uid: string) => void
   onDeleteHistory: (uid: string) => void
+  onRenameHistory: (uid: string, title: string) => void
   onCreateHistory: () => void
   onSettingChange: (key: string, value: unknown) => void
   onCharacterActivate: (
@@ -75,6 +76,7 @@ export function CompanionWorkspace(props: CompanionWorkspaceProps) {
             loading={props.historyLoading}
             onLoad={props.onLoadHistory}
             onDelete={props.onDeleteHistory}
+            onRename={props.onRenameHistory}
             onCreate={props.onCreateHistory}
           />
         </DrawerPanel>

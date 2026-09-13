@@ -5,6 +5,22 @@ export interface HistoryCommandEffect {
   refreshHistories: boolean
 }
 
+/** Longest name a history may carry (mirrors the backend's 60-char cap). */
+export const HISTORY_TITLE_MAX = 60
+
+/**
+ * Normalise a user-typed history name.
+ *
+ * Returns '' for "no name", which the panel treats as "fall back to the snippet" and the
+ * backend treats as "clear the stored title" — so the same string drives both sides.
+ */
+export function normalizeHistoryTitle(raw: unknown): string {
+  const collapsed = String(raw ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  return collapsed.slice(0, HISTORY_TITLE_MAX)
+}
+
 export function resolveHistoryCommand(
   action: string,
   data: Record<string, unknown>,

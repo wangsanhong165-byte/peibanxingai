@@ -1529,6 +1529,76 @@ html:has(.pet-conversation-surface) #root {
   white-space: nowrap;
 }
 
+/* Second line: the snippet, shown under a user-set name (which becomes the headline). */
+.history-item-snippet-secondary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-item.is-editing {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  cursor: default;
+}
+
+/* Inline rename field: same 13px rhythm as the snippet it replaces, so the row does not
+   jump when it turns into an input. */
+.history-rename-input {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 0 3px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.history-rename-input::placeholder {
+  color: var(--faint);
+}
+
+.history-rename-button,
+.history-confirm-button {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+  opacity: 0;
+  transition: background-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+.history-item:hover .history-rename-button,
+.history-item:focus-within .history-rename-button,
+.history-item.is-active .history-rename-button,
+.history-confirm-button {
+  opacity: 0.72;
+}
+
+.history-item:hover .history-rename-button,
+.history-item.is-active .history-rename-button {
+  opacity: 1;
+}
+
+.history-rename-button:hover,
+.history-confirm-button:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
 .history-item-meta {
   display: flex;
   align-items: center;

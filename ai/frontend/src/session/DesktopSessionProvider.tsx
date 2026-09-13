@@ -839,6 +839,15 @@ export function DesktopSessionWorkspace() {
           void clientRef.current?.requestCommand('delete_history', { history_uid: uid })
             .catch(() => setHistoryLoading(false))
         }}
+        onRenameHistory={(uid, title) => {
+          // The name lives in the history index, so the list is re-read after a rename.
+          void clientRef.current
+            ?.requestCommand('rename_history', { history_uid: uid, title })
+            .then(() => {
+              clientRef.current?.sendCommand('get_histories', {})
+            })
+            .catch(() => setHistoryLoading(false))
+        }}
         onCreateHistory={() => {
           setHistoryLoading(true)
           void clientRef.current?.requestCommand('create_history', {})

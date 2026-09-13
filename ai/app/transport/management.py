@@ -105,6 +105,10 @@ class ManagementHandler:
             return self._manager.create_history()
         if action == "delete_history":
             return self._manager.delete_history(params.get("history_uid", ""))
+        if action == "rename_history":
+            return self._manager.rename_history(
+                params.get("history_uid", ""), params.get("title", "")
+            )
 
         if action == "get_pinned":
             return {"content": self._manager.get_pinned()}
