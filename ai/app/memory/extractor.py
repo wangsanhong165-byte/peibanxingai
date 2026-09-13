@@ -81,15 +81,36 @@ def _pending_topic_key(content: str) -> str:
     return normalized[:40] or "topic"
 
 
+def _carried_screen_frame(t: dict) -> bool:
+    """True when this turn arrived with a desktop screenshot attached.
+
+    The flag already existed in the log metadata (`visual.hasVisionInput`, whitelisted in
+    store._safe_history_metadata) — the memory layer simply never read it, which is how a
+    screenshot's content ended up stored as something the USER said (measured 2026-09-13:
+    id=344 recorded a terminal error visible only in her view of his screen).
+    """
+    metadata = t.get("metadata")
+    if not isinstance(metadata, dict):
+        return False
+    visual = metadata.get("visual")
+    return bool(isinstance(visual, dict) and visual.get("hasVisionInput"))
+
+
 def _turn_label(t: dict, character_name: str) -> str:
     """One conversation line for LLM input, with a local-date prefix.
 
     The prefix is what lets the summarizer resolve "昨晚/凌晨" into absolute
     dates — the rolling summary otherwise has no access to a clock.
+
+    Turns that carried a screenshot are tagged so the summarizer knows that anything
+    visible in it was NOT said by the user.
     """
     role = t.get("role", "")
     content = str(t.get("content", "")).strip()
-    label = "用户" if role == "user" else (character_name or "AI")
+    # `or "她"`: the old fallback was "AI", i.e. the prompt itself called the character an
+    # AI whenever the card name was missing — the same leak that produced 助手/它 in stored
+    # memories (fixed in prompts.py 2026-09-13; this is the other half of it).
+    label = "用户" if role == "user" else (character_name or "她")
     stamp = ""
     try:
         stamp = datetime.fromisoformat(
@@ -98,7 +119,8 @@ def _turn_label(t: dict, character_name: str) -> str:
     except (ValueError, TypeError):
         stamp = ""
     prefix = f"（{stamp}）" if stamp else ""
-    return f"{label}{prefix}: {content}"
+    screen = "[带截图]" if _carried_screen_frame(t) else ""
+    return f"{label}{prefix}{screen}: {content}"
 
 
 def is_low_information_turns(turns: list[dict]) -> bool:
