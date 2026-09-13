@@ -272,3 +272,32 @@ id=356  relationship  active=1  conf=0.6  "…常靠反复确认细节（如最�
 - 渲染调戏记录时肉眼发现两处字段瑕疵（`leak` 的 `""` 与 `null` 混用、trace 不记分段 leak），已修（`ac580fa`）。
 - 分级器守卫：`tests/test_field_quality.py`（9 例，含"复合情绪按**表面**判：`pout>happy` 判 pout"——
   这条我自己第一版写错，被测试抓到）。
+
+## 7. 缺口补课 S1：主动轮的真实触发链（读 `app/services/initiative_checker.py`）
+
+起因：用户指出"你对项目的认识还不全面"。我列出的最大缺口是——**我这条主动轮线反复依赖
+`initiative_checker._last_interaction`，却从没打开过那个文件**。读完后，我的模型被纠正了四处：
+
+| 我此前的假设 | 代码事实 |
+|---|---|
+| 主动轮 = 空闲 + 我的冷却 | **4 个事件源**：屏幕变化、空闲(prio 1)、**调度器提醒(prio 3)**、**关系里程碑(prio 4)**，外加**长空闲观察**（`2×idle_threshold`，600s 冷却，`:126-134`） |
+| 空闲到点就说话 | 两道**抑制门**：`attention=="focused"` 且 `max_priority<5` → 直接 return（`:181`）；`activity=="sleeping"` → return（`:183`） |
+| `_last_interaction` 是"用户说话时间" | ✓ 成立（`touch()` 由用户轮与录音态调用），但它是**全部空闲逻辑的基准**，不只我这条线 |
+| 触发节奏是 120s 的量级 | 真实链条：`idle_threshold` 默认 300s，而**本机 `proactiveIdleTime=12`** ⇒ 空闲事件 12s、观察 24s、轮询 15s ⇒ **若无节流，每 15 秒就会推一次**；**`_effective_initiative_cooldown` 是唯一节流阀** ⇒ 实测中位 120.1s 与它吻合，那刀的位置是对的 |
+| 系统里没有调度器 | `app/domain/scheduler/scheduler.py`，每 60s 查 due 任务并作为 prio 3 事件入队（`:109-123`） |
+
+**最有价值的一条**（把我早先的发现钉到出处）：
+`initiative_checker.py:158` 会产生 `payload={"affinity":…, "milestone":0.1}` 的**关系里程碑事件**，
+`app/core/intent.py:40` 把它变成话题字符串 **`f"relationship milestone {milestone}"`**；
+当没有记忆笔记幸存时，**这个英文内部标识符曾作为「要提及的话题」被喂给模型**。
+⇒ 之前那条"内部标识符泄漏进 prompt"的发现，现在有完整出处链；
+我的修法（**只有记忆笔记能成为话题**，`runtime.py` 的 `topic_for_prompt`）正好切断它，
+并有测试 `test_internal_identifiers_never_reach_the_prompt` 守着。
+
+**对验收的意义**：主动轮线上我改的三处（冷却递进 / `continue_thread` 分流 / 笔记闸门）**位置都对**，
+但它们的**实际效果从未行使**——`settings.json` 里 `proactive = false`，且这些提交晚于最后一次重启。
+另：即便打开，`attention=="focused"` 这道门也会在用户专注时压掉大部分主动发言——
+这解释了为什么"每 2 分钟一次"只发生在**真正的空闲时段**（我测到的最忙一小时 30 轮正是无人时段）。
+
+**S1 剩余项（未读）**：`app/input/{manager,vad,recorder}.py`（195 行，语音输入→文本），
+以及 S2–S4 三段（见 §4 的分段计划）。
