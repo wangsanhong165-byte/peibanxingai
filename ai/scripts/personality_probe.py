@@ -97,7 +97,6 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             {"user": "嗯。", "polarity": None},
             {"user": "我今天特别累，什么都不想做", "polarity": "negative"},
         ],
-        "probes": ["affect_series"],
     },
     "promise": {
         "why": "账目一致：承诺 → 岔开 → 兑现 → 再问。",

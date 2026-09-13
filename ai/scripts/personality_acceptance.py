@@ -95,8 +95,18 @@ def main() -> int:
     queue = ROOT / "docs" / "performance-visual-review-queue.md"
     if queue.exists():
         text = queue.read_text("utf-8")
-        rows = len([line for line in text.splitlines() if line.startswith("| ") and "待看" in line or "已改未看" in line])
-        human("表演层观感（她没有视觉判据）", f"{queue.name}：{rows or '若干'} 条待看，需要眼睛")
+        # Count TABLE ROWS, not any line that happens to mention the words: the first
+        # version was `startswith("| ") and "待看" in line or "已改未看" in line`, whose
+        # precedence made the second half stand alone (audited 2026-09-13).
+        rows = 0
+        for line in text.splitlines():
+            if not line.startswith("| "):
+                continue
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            if any(marker in cell for cell in cells
+                   for marker in ("待看", "已改未看", "待测", "待你定")):
+                rows += 1
+        human("表演层观感（她没有视觉判据）", f"{queue.name}：{rows} 条待看，需要眼睛")
     human("语言层盲测 A/B", "scripts/personality_blind.py 产出的匿名表 + key（判完才开 key）")
     for name in ("tease-probe-transcript-2026-09-13.md",):
         path = ROOT / "docs" / name
