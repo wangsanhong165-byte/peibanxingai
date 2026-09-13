@@ -19,6 +19,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
@@ -26,9 +27,23 @@ ROWS: list[tuple[str, str, str, str]] = []   # (judge, item, verdict, evidence)
 
 
 def run(cmd: list[str], cwd: pathlib.Path | None = None, timeout: int = 900) -> tuple[int, str]:
-    result = subprocess.run(cmd, cwd=str(cwd or ROOT), capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", timeout=timeout)
-    return result.returncode, (result.stdout or "") + (result.stderr or "")
+    """Run a child tool, capturing its output THROUGH A FILE, not a pipe.
+
+    Measured 2026-09-13: this script hung on its own pytest step while the identical
+    command completed in 101 s when run by hand, and while every other step finished in
+    ~12 s. A captured pipe created by an already-captured parent is the difference (the
+    sandbox documents that piped stdio is the fragile path). Writing to a file and reading
+    it back also leaves a durable log of the acceptance run.
+    """
+    log = pathlib.Path(tempfile.gettempdir()) / "soullink-acceptance-last.log"
+    with log.open("w", encoding="utf-8", errors="replace") as handle:
+        result = subprocess.run(cmd, cwd=str(cwd or ROOT), stdout=handle,
+                                stderr=subprocess.STDOUT, timeout=timeout)
+    try:
+        text = log.read_text("utf-8", errors="replace")
+    except OSError:
+        text = ""
+    return result.returncode, text
 
 
 def m(label: str, ok: bool, evidence: str) -> None:
@@ -48,7 +63,7 @@ def main() -> int:
     # ── machine-judgeable ────────────────────────────────────────────────
     if not args.quick:
         code, out = run([PYTHON, "-m", "pytest", "tests/", "-q", "-p", "no:cacheprovider",
-                         "--basetemp=.tmp/accept-pytest"])
+                         "--basetemp=" + str(pathlib.Path(tempfile.gettempdir()) / "soullink-accept-pytest")])
         match = re.search(r"(\d+) passed(?:, (\d+) skipped)?(?:, (\d+) failed)?", out)
         detail = match.group(0) if match else out[-120:]
         m("后端测试套件", code == 0, f"python -m pytest tests/ · {detail}")

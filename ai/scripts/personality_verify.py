@@ -16,6 +16,7 @@ import argparse
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
@@ -43,7 +44,7 @@ def main() -> int:
     if not args.quick:
         checks.append(("pytest (full suite)", [PYTHON, "-m", "pytest", "tests/", "-q",
                                                "-p", "no:cacheprovider",
-                                               "--basetemp=.tmp/verify-pytest"], None))
+                                               "--basetemp=" + str(pathlib.Path(tempfile.gettempdir()) / "soullink-verify-pytest")], None))
     checks += [
         ("personality unit tests", [PYTHON, "-m", "pytest",
                                     "tests/test_personality_checks.py",
@@ -54,7 +55,7 @@ def main() -> int:
                                     "tests/test_logging_visibility.py",
                                     "tests/test_provider_backoff.py",
                                     "-q", "-p", "no:cacheprovider",
-                                    "--basetemp=.tmp/verify-unit"], None),
+                                    "--basetemp=" + str(pathlib.Path(tempfile.gettempdir()) / "soullink-verify-unit")], None),
         ("frozen fixture corpus", [PYTHON, "scripts/personality_fixture_run.py"], ROOT),
         ("personality report (500 轮)", [PYTHON, "scripts/personality_report.py", "--limit", "500"], ROOT),
     ]
