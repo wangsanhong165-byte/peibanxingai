@@ -396,9 +396,12 @@ def run_rolling_summary(
         limit=_TURNS_PER_SUMMARY * 4,
     )
     if not turns and not existing.get("content"):
-        turns = store.recent_turns(
-            _TURNS_PER_SUMMARY * 2, character_id=character_id
-        )
+        # Empty-window fallback. Synthetic (test/tooling) turns must never reach the
+        # summary; the primary window already filters them, this path needs its own.
+        turns = [
+            turn for turn in store.recent_turns(_TURNS_PER_SUMMARY * 2, character_id=character_id)
+            if not (turn.get("metadata") or {}).get("synthetic")
+        ]
     if not turns or len(turns) < 3:
         preserved = str(existing.get("content", ""))
         record = (preserved, int(existing.get("through_log_id", 0)))

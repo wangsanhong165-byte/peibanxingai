@@ -85,7 +85,11 @@ async def run(scenario: str, turns: list[str], max_turns: int | None = None) -> 
         turns = turns[:max_turns]
     global sequence
     sequence = 1
-    session_id = f"probe_{uuid.uuid4().hex[:12]}"
+    # `synthetic-` declares a test/tooling session: the runtime still runs the turns
+    # normally (multi-turn recall works), but they are marked and therefore excluded from
+    # the rolling summary and fact extraction, so a probe cannot rewrite her durable
+    # memory (app/transport/websocket/handler.py: is_synthetic_session).
+    session_id = f"synthetic-probe_{uuid.uuid4().hex[:12]}"
     rows: list[dict] = []
     async with websockets.connect(URI, open_timeout=10,
                               max_size=64 * 1024 * 1024) as ws:

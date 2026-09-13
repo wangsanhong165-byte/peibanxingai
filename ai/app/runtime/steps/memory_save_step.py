@@ -52,6 +52,10 @@ class MemorySaveStep(Step):
             "character_self": ctx.character_self,
             "turn_id": ctx.turn_id,
             "write_token": "conversation",
+            # A synthetic (test/tooling) turn must not become durable memory; the flag
+            # rides through to store.log_turn's metadata_json and is honoured by
+            # store.summary_window, which is what the extractor/summary read.
+            "synthetic": bool((getattr(ctx.input, "metadata", None) or {}).get("synthetic")),
             "visual": {
                 "hasVisionInput": bool(visual_attachments),
                 "imageCount": len(visual_attachments),

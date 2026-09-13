@@ -89,6 +89,25 @@ _DURABLE_TYPES = frozenset({
 })
 
 
+def _metadata_is_synthetic(row: Any) -> bool:
+    """True when a logged turn was declared synthetic (test/tooling session).
+
+    The flag is written by log_turn's `metadata` (see the WS ingress:
+    `synthetic-` session ids) and read here so the extractor/summary never consume it.
+    Fail-open in the safe direction: anything unreadable counts as a real turn.
+    """
+    try:
+        raw = row["metadata_json"] if "metadata_json" in row.keys() else None
+    except (AttributeError, TypeError, IndexError):
+        return False
+    if not raw:
+        return False
+    try:
+        return bool(json.loads(raw).get("synthetic"))
+    except (TypeError, ValueError):
+        return False
+
+
 def _write_merge_enabled() -> bool:
     """MEMORY_WRITE_MERGE=0 disables the write-time near-duplicate fold (A/B)."""
     return os.environ.get("MEMORY_WRITE_MERGE", "1") not in {"0", "false", "no"}
@@ -213,19 +232,31 @@ def _renormalized_cosine(a: Optional[list[float]], b: Optional[list[float]]) -> 
 
 
 def _safe_history_metadata(metadata: dict[str, Any] | None) -> dict[str, Any]:
-    """Keep visual history metadata useful while excluding bytes and paths."""
-    visual = (metadata or {}).get("visual") if isinstance(metadata, dict) else None
-    if not isinstance(visual, dict):
-        return {}
-    allowed = {
-        "hasVisionInput", "imageCount", "imageBytes", "mimeTypes", "dimensions",
-        "imageHashes", "attachmentIds", "protocol", "source", "task",
-    }
-    result = {
-        key: value for key, value in visual.items()
-        if key in allowed and isinstance(value, (str, int, float, bool, list, dict, type(None)))
-    }
-    return {"visual": result} if result else {}
+    """Keep visual history metadata useful while excluding bytes and paths.
+
+    `synthetic` (test/tooling turn) is preserved too: it is a boolean, carries no user
+    content, and the extractor/summary paths need it to skip those turns. Without this
+    the write path silently dropped the flag — the whitelist below only keeps visual.*
+    (found by test_memory_synthetic_session, 2026-09-13).
+    """
+    source = metadata if isinstance(metadata, dict) else {}
+    visual = source.get("visual")
+    synthetic = bool(source.get("synthetic"))
+    result: dict[str, Any] = {}
+    if isinstance(visual, dict):
+        allowed = {
+            "hasVisionInput", "imageCount", "imageBytes", "mimeTypes", "dimensions",
+            "imageHashes", "attachmentIds", "protocol", "source", "task",
+        }
+        kept = {
+            key: value for key, value in visual.items()
+            if key in allowed and isinstance(value, (str, int, float, bool, list, dict, type(None)))
+        }
+        if kept:
+            result["visual"] = kept
+    if synthetic:
+        result["synthetic"] = True
+    return result
 
 
 def _cjk_ngrams(text: str, sizes=(2, 3)) -> list[str]:
@@ -1740,24 +1771,32 @@ class MemoryStore:
         conn = self._get_conn()
         if character_id:
             rows = conn.execute(
-                "SELECT id, role, content, intent, created_at FROM logs "
+                "SELECT id, role, content, intent, created_at, metadata_json FROM logs "
                 "WHERE character_id = ? ORDER BY id DESC LIMIT ?",
                 (character_id, n * 2),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT id, role, content, intent, created_at FROM logs "
+                "SELECT id, role, content, intent, created_at, metadata_json FROM logs "
                 "ORDER BY id DESC LIMIT ?",
                 (n * 2,),
             ).fetchall()
         turns = []
         for r in reversed(rows):
+            # `metadata` (parsed, additive) lets callers skip synthetic rows; the
+            # extractor's fallback path needs it because it reads this method rather
+            # than summary_window when the window is empty.
+            try:
+                metadata = json.loads(r["metadata_json"] or "{}")
+            except (TypeError, ValueError):
+                metadata = {}
             turns.append({
                 "id": int(r["id"]),
                 "role": r["role"],
                 "content": r["content"],
                 "intent": r["intent"],
                 "created_at": r["created_at"],
+                "metadata": metadata if isinstance(metadata, dict) else {},
             })
         return turns
 
@@ -1776,10 +1815,16 @@ class MemoryStore:
         （摘要有叙事价值）；嵌入通道不可用或判断失败时原样返回（失败开放）。
         """
         rows = self._get_conn().execute(
-            "SELECT id, role, content, intent, created_at FROM logs "
+            "SELECT id, role, content, intent, created_at, metadata_json FROM logs "
             "WHERE character_id = ? AND id > ? ORDER BY id LIMIT ?",
             (character_id, int(after_log_id), max(1, int(limit))),
         ).fetchall()
+        # Synthetic (test/tooling) turns are excluded from the material that feeds the
+        # rolling summary and fact extraction. They stay in the short-term history the
+        # prompt sees, so multi-turn tests still behave normally, but a probe can no
+        # longer rewrite her durable memory (measured 2026-09-13: probe lines were stored
+        # as facts about the user and still coloured a different session ten minutes on).
+        rows = [row for row in rows if not _metadata_is_synthetic(row)]
         if len(rows) <= keep_recent:
             return []
         rows = [dict(row) for row in rows[:-keep_recent]]

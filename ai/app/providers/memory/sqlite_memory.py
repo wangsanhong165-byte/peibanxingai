@@ -228,7 +228,8 @@ class SQLiteMemory(MemoryInterface):
                         turn_id=str(data.get("turn_id", "")),
                         write_token=str(data.get("write_token", "")),
                         history_uid=str(data.get("history_uid", "")),
-                        metadata={"visual": data.get("visual", {})},
+                        metadata={"visual": data.get("visual", {}),
+                                  "synthetic": bool(data.get("synthetic"))},
                     )
                     if not committed:
                         data["idempotent_replay"] = True

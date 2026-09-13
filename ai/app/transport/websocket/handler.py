@@ -9,6 +9,17 @@ import struct
 import wave
 from typing import Awaitable, Callable
 
+# Test/tooling clients name their session with this prefix. Their turns reach the live
+# runtime (so multi-turn tests behave normally) but are marked `synthetic` and therefore
+# never enter durable memory — measured 2026-09-13: probe turns were stored as facts
+# about the user and kept colouring later, unrelated conversations.
+SYNTHETIC_SESSION_PREFIX = "synthetic-"
+
+
+def is_synthetic_session(session_id: object) -> bool:
+    """True for a declared test/tooling session (see SYNTHETIC_SESSION_PREFIX)."""
+    return str(session_id or "").startswith(SYNTHETIC_SESSION_PREFIX)
+
 from app.avatar.controller import AvatarController
 from app.avatar.events import (
     AvatarComponentChanged,
@@ -117,11 +128,19 @@ class RuntimeEventHandler:
 
         if event_type == "user.text":
             payload = self._payload(event, UserTextPayload)
+            # A session whose id starts with SYNTHETIC_SESSION_PREFIX is a test/tooling
+            # client, not the user. Its turns must not be written into durable memory:
+            # measured 2026-09-13 — a probe's turns became "facts about the user"
+            # ("用户对鲸鱼娘说'我好像有点喜欢你了'") and a test line about a bereavement
+            # still coloured a teasing session ten minutes later. The turns stay in the
+            # short-term history, so multi-turn tests still work; only the memory
+            # extraction/summary paths skip them (see store.summary_window).
             turn_input = TurnInput(
                 text=payload.text,
                 visual_attachments=self._screen_frame_for_turn("text_screen"),
                 session_id=event.session_id,
                 turn_id=event.turn_id or "",
+                metadata={"synthetic": True} if is_synthetic_session(event.session_id) else {},
             )
             return await self._start_or_run_turn(turn_input)
 
@@ -153,6 +172,7 @@ class RuntimeEventHandler:
                 visual_attachments=visual_attachments,
                 session_id=event.session_id,
                 turn_id=event.turn_id or "",
+                metadata={"synthetic": True} if is_synthetic_session(event.session_id) else {},
             ))
 
         if event_type == "user.audio.started":
