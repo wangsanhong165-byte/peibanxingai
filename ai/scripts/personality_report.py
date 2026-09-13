@@ -193,7 +193,9 @@ def render(model: str, rows: list[dict], stats: dict) -> None:
     total_hits = sum(hits.values())
     whitelisted_hits = sum(c for t, c in hits.items() if t in PROMPT_CONTEXT_TAGS)
     whitelisted_turns = sum(c for t, c in tag_turns.items() if t in PROMPT_CONTEXT_TAGS)
-    print(f"  segment-level hits: {total_hits}   distinct tags: {len(hits)}")
+    print(f"  segment-level hits: {total_hits}   distinct tags: {len(hits)}"
+          f"  ← 这一节数的是**模型原话**（段级 tag）；performance.contextTags 是后端加工后的"
+          f"（含别名翻译，见 character_intent._TAG_ALIASES），别用它衡量模型是否学会白名单")
     print(f"  turns carrying any tag: {sum(1 for r in rows if (r['detail'].get('response') or {}).get('segments'))} "
           f"(of {stats['turns']})")
     print(f"  prompt-whitelisted: {whitelisted_hits} hits ({100.0*whitelisted_hits/max(1,total_hits):.1f}%), "

@@ -315,6 +315,13 @@ class TurnRecorder:
                         "leak": _safe_text(item.get("leak"), 40) or None,
                         "durationMs": item.get("durationMs"),
                         "naturalVAD": item.get("naturalVAD"),
+                        # TWO VIEWS, deliberately different, and both are needed:
+                        #   * segment.contextTags  = what the MODEL emitted (raw);
+                        #   * performance.contextTags (below) = the intent the backend built
+                        #     from it, which now includes alias translations
+                        #     (character_intent._TAG_ALIASES: 深夜 → whisper).
+                        # Report/model-behaviour metrics must read the SEGMENT view or a
+                        # backend alias will look like the model learning the whitelist.
                         "contextTags": [
                             _safe_text(tag, 40)
                             for tag in item.get("contextTags", [])[:8]

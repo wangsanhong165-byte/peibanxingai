@@ -57,9 +57,13 @@ class TestContextTagVocabulary(unittest.TestCase):
     def test_output_protocol_renders_the_single_source_of_truth(self) -> None:
         protocol = PromptCompiler._output_protocol("Chinese", "happy, sad", "speak")
         expected = (
-            "only lowercase English tags from {%s} are recognized" % ", ".join(CONTEXT_TAGS)
+            "only lowercase English tags from {%s} are recognized directly" % ", ".join(CONTEXT_TAGS)
         )
         self.assertIn(expected, protocol)
+        # The backend translates a few of the model's own mood words (see
+        # character_intent._TAG_ALIASES), so the prompt must not claim that anything else
+        # is ignored outright — that sentence would contradict the shipped behaviour.
+        self.assertNotIn("anything else (including Chinese words) is ignored", protocol)
 
     def test_context_tags_are_lowercase_unique_and_hyphen_safe(self) -> None:
         self.assertTrue(CONTEXT_TAGS, "the whitelist must not be empty")

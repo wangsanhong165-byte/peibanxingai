@@ -32,6 +32,35 @@ CONTEXT_TAGS: tuple[str, ...] = (
 # never be reported as "the model invented a tag".
 SYSTEM_CONTEXT_TAGS: tuple[str, ...] = ("semantic_recovery", "empty_reply_fallback")
 
+# The frontend policy acts on exactly the tags in CONTEXT_TAGS — CharacterPerformancePolicy.ts
+# uses whisper (energy x0.58, transition 520ms), somber (x0.5), formal (x0.62), excited
+# (x1.18, transition 140ms, motion x1.2), reassuring (x0.78), close-up and interaction.
+# Measured 2026-09-13 over 270 production turns: the model invents 70 tags of its own
+# (late_night, greeting, screenshot, teasing, 深夜, praise, tsundere…) while only **12% of
+# turns** carry a tag the policy can act on — the variety knobs are starved. This table
+# translates the model's vocabulary into the policy's, and ONLY where the meaning genuinely
+# corresponds. The original tags are kept: they are informative in the trace and the UI,
+# and the policy simply ignores what it does not know.
+_TAG_ALIASES: dict[str, tuple[str, ...]] = {
+    # late-night quiet talk → "whisper" (softer, slower delivery)
+    "late_night": ("whisper",),
+    "late-night": ("whisper",),
+    "night": ("whisper",),
+    "深夜": ("whisper",),
+    "深夜闲聊": ("whisper",),
+    "熬夜": ("whisper",),
+    # comforting → "reassuring"
+    "关心": ("reassuring",),
+    "安慰": ("reassuring",),
+    # heavy moods → "somber"
+    "沉重": ("somber",),
+    "难过": ("somber",),
+    "情绪低落": ("somber",),
+    # serious register → "formal"
+    "严肃": ("formal",),
+    "正式": ("formal",),
+}
+
 # 2026-09-05 protocol slimming: naturalVAD is no longer an LLM output field.
 # The commander states WHAT she feels (emotion); the affect dimensions are
 # derived locally from this static table so downstream consumers (VAD posture,
@@ -104,10 +133,16 @@ class CharacterIntent:
         raw_energy = cls._bounded_float(segment.get("energy", raw_intensity), raw_intensity)
         duration = segment.get("durationMs")
         raw_tags = segment.get("contextTags", segment.get("context_tags", ()))
-        tags = tuple(dict.fromkeys(
-            tag.strip().lower() for tag in raw_tags
-            if isinstance(tag, str) and tag.strip()
-        ))[:8] if isinstance(raw_tags, (list, tuple)) else ()
+        if isinstance(raw_tags, (list, tuple)):
+            cleaned = [
+                tag.strip().lower() for tag in raw_tags
+                if isinstance(tag, str) and tag.strip()
+            ]
+            # Aliases first: they are the actionable ones, so they must survive the cap.
+            aliased = [alias for tag in cleaned for alias in _TAG_ALIASES.get(tag, ())]
+            tags = tuple(dict.fromkeys(aliased + cleaned))[:8]
+        else:
+            tags = ()
         accepted_emotions = cls._accepted_emotions(allowed_emotions)
         resolved_emotion = emotion if emotion in accepted_emotions else "neutral"
         natural_vad = dict(EMOTION_VAD.get(resolved_emotion, EMOTION_VAD["neutral"]))
