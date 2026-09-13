@@ -30,3 +30,24 @@
 4. 动代码前跑相关测试，动完再跑一遍；完成声明不算验收证据。
 5. 拿不准的、有歧义的，先问，不猜不赌；涉及删除/迁移先扫全仓库引用。
 
+## 根目录纪律（2026-09-13 清理后新增）
+
+用户明确要求管住根目录（"太乱了各种文件夹"）。清理时实测：根目录 37 个条目、非源码占用约 **4.6 GB**，
+而 `.gitignore` 其实**早已覆盖**它们（`.tmp/`、`.tmp_*/`、`.pytest-*/`、`.uv_cache/`、`_cache/`、
+`_runs/`、`tmp/`、`logs/`、`models/`）——所以这不是"污染仓库"，是**占硬盘 + 目录列表噪音**。
+
+规则：
+
+1. **一切临时产物只放 `.tmp/`**（已 ignore），或放系统临时目录；**不得在根目录新建目录或脚本**。
+   pytest 用 `--basetemp=.tmp/<固定名>`（固定名会被 pytest 每次清空 ⇒ 稳态一份，别用递增命名，
+   我一次会话手敲 `bt-rNN` 就造了 142 个目录 / 1.6 GB）。
+2. **根目录只留**：源码目录（app/config/contracts/data/docs/electron/frontend/scripts/tests/tools/
+   backgrounds）、模型（models/）、以及仓库入口文件（run.py、soulctl.*、requirements*、pytest.ini、
+   README/AGENTS/ARCHITECTURE/THIRD_PARTY_NOTICES、.gitignore、skills-lock.json）。
+3. **不得删除别人的临时区**（`.tmp_neuro/`、`.tmp_live2d_eval/`、`.tmp_video/`、`_runs/`、`tmp/`
+   属其他并行工作线）；要删先问。
+4. **别把工具链目录提交**（`.uv_cache/` ≈1 GB 包缓存、`frontend/node_modules/`）；它们已 ignore。
+5. 自查命令：`git status --short` 看仓库级脏物；`Get-ChildItem -Force` 数根目录条目；
+   >20 个目录或根目录出现新脚本时，先归位再干活。
+
+
