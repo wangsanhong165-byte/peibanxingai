@@ -10,7 +10,6 @@ from app.runtime.character_turn import CharacterTurn, TurnInput
 from app.runtime.steps.tts_step import (
     TTSStep,
     _apply_emotion_params,
-    _DEFAULT_EMOTION_PARAMS,
 )
 
 
@@ -32,49 +31,53 @@ def _ctx(reply: str, emotion: str) -> CharacterTurn:
 
 
 class TestApplyEmotionParams(unittest.TestCase):
-    def test_defaults_per_emotion(self):
-        kwargs: dict = {}
-        _apply_emotion_params(kwargs, None, "angry")
-        # temperature is intentionally NOT set: low sampling temperatures
-        # collapse GSVI into prompt-replay / single-syllable "啊" output.
-        self.assertNotIn("temperature", kwargs)
-        self.assertEqual(kwargs["speed_factor"], 1.05)
+    """Only pack-declared delivery params exist now.
 
-    def test_neutral_sets_nothing(self):
-        kwargs: dict = {}
-        _apply_emotion_params(kwargs, None, "neutral")
-        self.assertEqual(kwargs, {})
+    A built-in emotion→speed_factor table lived here until 2026-09-16, when it
+    measured 0 of 9 metrics above the noise floor on the live engine
+    (docs/llm-tts-control-audit.md) — so it was removed rather than kept as work
+    that changed nothing. What these tests pin is what remains.
+    """
 
-    def test_unknown_emotion_sets_nothing(self):
-        kwargs: dict = {}
-        _apply_emotion_params(kwargs, None, "dizzy")
-        self.assertEqual(kwargs, {})
+    def test_nothing_is_set_without_a_pack_declaration(self):
+        for emotion in ("angry", "pout", "sad", "neutral", "dizzy"):
+            with self.subTest(emotion=emotion):
+                kwargs: dict = {}
+                _apply_emotion_params(kwargs, None, emotion)
+                self.assertEqual(kwargs, {})
 
-    def test_card_override_wins_over_defaults(self):
+    def test_pack_declared_params_are_applied(self):
         kwargs: dict = {}
-        _apply_emotion_params(kwargs, {"angry": {"temperature": 0.5}}, "angry")
-        self.assertEqual(kwargs["temperature"], 0.5)
-        self.assertEqual(kwargs["speed_factor"], 1.05)
+        _apply_emotion_params(kwargs, {"angry": {"speed_factor": 1.2}}, "angry")
+        self.assertEqual(kwargs["speed_factor"], 1.2)
+
+    def test_pack_declaration_is_per_emotion(self):
+        overrides = {"angry": {"speed_factor": 1.2}}
+        louder: dict = {}
+        _apply_emotion_params(louder, overrides, "angry")
+        other: dict = {}
+        _apply_emotion_params(other, overrides, "happy")
+        self.assertEqual(louder["speed_factor"], 1.2)
+        self.assertEqual(other, {})
 
     def test_explicit_kwargs_never_clobbered(self):
         kwargs: dict = {"speed_factor": 1.2}
-        _apply_emotion_params(kwargs, None, "sad")
+        _apply_emotion_params(kwargs, {"sad": {"speed_factor": 0.9}}, "sad")
         self.assertEqual(kwargs["speed_factor"], 1.2)
-        self.assertNotIn("temperature", kwargs)
 
 
 class TestTTSStepPassesEmotionParams(unittest.IsolatedAsyncioTestCase):
-    async def test_single_clip_carries_emotion_params(self):
+    async def test_no_delivery_params_without_a_pack_declaration(self):
         tts = _CaptureTTS()
         ctx = _ctx("哼，生气了！", "angry")
-        ctx.character = None  # no card → kwargs from emotion defaults only
+        ctx.character = None  # no card, no pack → nothing to apply
         await TTSStep(tts).run(ctx)
         self.assertEqual(len(tts.calls), 1)
         options = tts.calls[0][1]
         self.assertNotIn("temperature", options)
-        self.assertEqual(options["speed_factor"], 1.05)
+        self.assertNotIn("speed_factor", options)
 
-    async def test_segmented_clips_each_carry_emotion_params(self):
+    async def test_segmented_clips_each_stay_clean_without_declarations(self):
         tts = _CaptureTTS()
         ctx = _ctx("第一段。第二段。", "sad")
         ctx.character = None
@@ -86,7 +89,7 @@ class TestTTSStepPassesEmotionParams(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(tts.calls), 2)
         for _, options in tts.calls:
             self.assertNotIn("temperature", options)
-            self.assertEqual(options["speed_factor"], 0.92)
+            self.assertNotIn("speed_factor", options)
 
     async def test_segmented_clips_get_per_segment_emotion(self):
         tts = _CaptureTTS()
@@ -98,11 +101,10 @@ class TestTTSStepPassesEmotionParams(unittest.IsolatedAsyncioTestCase):
         ]
         await TTSStep(tts).run(ctx)
         self.assertEqual(len(tts.calls), 2)
-        # Dominant is pout, but the happy closing line must not inherit it.
+        # Nothing to apply without a pack declaration, but the per-segment path must
+        # still run per segment (the emotion is what selects each one's reference).
         self.assertNotIn("temperature", tts.calls[0][1])
         self.assertNotIn("temperature", tts.calls[1][1])
-        self.assertEqual(tts.calls[0][1]["speed_factor"], 1.03)
-        self.assertEqual(tts.calls[1][1]["speed_factor"], 1.0)
 
     async def test_all_empty_clips_fall_back_then_surface_failure(self):
         tts = _CaptureTTS(audio=b"")

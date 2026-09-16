@@ -48,7 +48,7 @@ class CharacterCatalog:
     _AUDIO_SUFFIXES = {".wav", ".flac", ".mp3", ".ogg", ".m4a"}
     _UPDATE_FIELDS = frozenset({
         "name", "persona", "personality_profile", "reply_language",
-        "model_id", "voice_id",
+        "speech_language", "model_id", "voice_id",
     })
 
     def __init__(self, base_dir: Path | str | None = None) -> None:
@@ -153,7 +153,10 @@ class CharacterCatalog:
         reply_language = str(
             raw_changes.get("reply_language", current["reply_language"])
         ).strip().lower()
-        self._validate_editable_fields(name, persona, reply_language)
+        speech_language = str(
+            raw_changes.get("speech_language", current.get("speech_language") or "")
+        ).strip().lower()
+        self._validate_editable_fields(name, persona, reply_language, speech_language)
 
         updated = deepcopy(card)
         if "name" in raw_changes:
@@ -166,6 +169,13 @@ class CharacterCatalog:
             )
         if "reply_language" in raw_changes:
             updated["reply_language"] = reply_language
+        if "speech_language" in raw_changes:
+            # Empty means "follow the voice pack"; stored as absence rather than a
+            # literal "", so the resolution rule has exactly one representation.
+            if speech_language:
+                updated["speech_language"] = speech_language
+            else:
+                updated.pop("speech_language", None)
 
         if "model_id" in raw_changes:
             requested_model = str(raw_changes.get("model_id") or "").strip()
@@ -262,6 +272,8 @@ class CharacterCatalog:
             "reply_language": str(
                 card.get("reply_language") or tts.get("prompt_lang") or "en"
             ),
+            # Empty means "the voice decides" — see app.runtime.speech_language.
+            "speech_language": str(card.get("speech_language") or "").strip().lower(),
             "model_id": str(live2d.get("model", "")),
             "voice_id": voice_id,
             "voice_name": voice_name,
@@ -307,13 +319,19 @@ class CharacterCatalog:
         )
 
     @staticmethod
-    def _validate_editable_fields(name: str, persona: str, reply_language: str) -> None:
+    def _validate_editable_fields(
+        name: str, persona: str, reply_language: str, speech_language: str = ""
+    ) -> None:
         if not name or len(name) > 80:
             raise ValueError("character name is required and must be at most 80 characters")
         if not persona or len(persona) > 20_000:
             raise ValueError("persona is required and must be at most 20000 characters")
         if reply_language not in CharacterCatalog._LANGUAGES:
             raise ValueError(f"unsupported reply language: {reply_language}")
+        # Empty is meaningful and allowed: it means "follow whatever the voice
+        # pack speaks", so only a non-empty value is checked.
+        if speech_language and speech_language not in CharacterCatalog._LANGUAGES:
+            raise ValueError(f"unsupported speech language: {speech_language}")
 
     def _validate_model_reference(self, raw_model_id: Any) -> str:
         model_id = str(raw_model_id or "").strip()
@@ -535,7 +553,8 @@ class CharacterCatalog:
         name = str(raw_spec.get("name", "")).strip()
         persona = str(raw_spec.get("persona", "")).replace("\r\n", "\n").strip()
         reply_language = str(raw_spec.get("reply_language", "")).strip().lower()
-        self._validate_editable_fields(name, persona, reply_language)
+        speech_language = str(raw_spec.get("speech_language", "")).strip().lower()
+        self._validate_editable_fields(name, persona, reply_language, speech_language)
         personality_profile = normalize_personality_profile(
             raw_spec.get("personality_profile")
         )
@@ -548,30 +567,44 @@ class CharacterCatalog:
             "persona": persona,
             "personality_profile": personality_profile,
             "reply_language": reply_language,
+            "speech_language": speech_language,
             "model_id": model_id,
             "voice_id": voice_id,
         }
 
     def _reference_card(self, spec: dict[str, Any]) -> dict[str, Any]:
         from app.character.voices import VoiceRegistry
-        voice = VoiceRegistry(self._base).resolve(spec["voice_id"])
+        # Still resolved, so an uninstalled or incomplete pack fails the creation
+        # instead of producing a card that points at nothing.
+        VoiceRegistry(self._base).resolve(spec["voice_id"])
         card = {
             "$schema": "character/v3",
             "id": spec["id"],
             "name": {"zh": spec["name"], "en": spec["name"], "ja": spec["name"]},
             "reply_language": spec["reply_language"],
-            "identity": spec["persona"],
             "character_setting": spec["persona"],
             "live2d": {"model": spec["model_id"]},
+            # The card names the pack and nothing else — no copy of the pack's
+            # own name / transcript / language. Those copies were a one-way trap:
+            # `update_character` rewrites `voice_id` without refreshing them
+            # (catalog.py:192-203), so a character whose pack changed kept the
+            # previous pack's values. That is what the shipped jingyu card showed
+            # — a Japanese voice pack carrying Monika's English reference line —
+            # and `spoken_language` reads the card's `prompt_lang` as a fallback
+            # when the pack cannot resolve, so a stale copy could flip a
+            # character into asking the model for a second text in the wrong
+            # language (the 2026-09-16 English-prose-under-a-Japanese-voice
+            # incident). Absent means "the pack decides", the same rule the
+            # speech_language line below already follows.
             "tts": {
                 "engine": "gsvi-v2pro",
-                "voice": voice["name"],
                 "voice_id": spec["voice_id"],
-                "prompt_text": voice["prompt_text"],
-                "prompt_lang": voice["prompt_lang"],
             },
-            "rules": {"max_segments_per_reply": 5, "avoid": ["Markdown"]},
         }
+        # Absent means "the voice pack decides"; only an explicit override is
+        # written, so a card never carries a redundant copy of the pack's language.
+        if spec.get("speech_language"):
+            card["speech_language"] = spec["speech_language"]
         if spec["personality_profile"]:
             card["personality_profile"] = spec["personality_profile"]
         return card
@@ -885,7 +918,6 @@ class CharacterCatalog:
             "id": spec["id"],
             "name": {"zh": spec["name"], "en": spec["name"], "ja": spec["name"]},
             "reply_language": spec["reply_language"],
-            "identity": spec["persona"],
             "character_setting": spec["persona"],
             "live2d": {"model": spec["id"]},
             "tts": {
@@ -901,7 +933,6 @@ class CharacterCatalog:
                     "vits": f"model/{spec['vits_model'].name}",
                 },
             },
-            "rules": {"max_segments_per_reply": 5, "avoid": ["Markdown"]},
         }
         if spec["personality_profile"]:
             card["personality_profile"] = spec["personality_profile"]

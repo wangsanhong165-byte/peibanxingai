@@ -4,6 +4,6 @@
   "ref": "monika_voice.flac_0009371520_0009560000.wav",
   "prompt_text": "Like, come on, isn't it obvious? They all want your attention, and, you know, I'm just in the background watching them.",
   "prompt_lang": "en",
-  "gpt": "Monika-e15.ckpt",
-  "vits": "Monika_e8_s224.pth"
+  "gpt": "@engine/GPT-SoVITS-v2pro-20250604-nvidia50/GPT_weights_v2Pro/Monika/Monika-e15.ckpt",
+  "vits": "@engine/GPT-SoVITS-v2pro-20250604-nvidia50/SoVITS_weights_v2Pro/Monika/Monika_e8_s224.pth"
 }

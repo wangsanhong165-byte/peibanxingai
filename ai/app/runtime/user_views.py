@@ -207,6 +207,32 @@ def build_memory_view(
     }
 
 
+def voice_display_name(card: Any) -> str:
+    """The active character's voice name, resolved the same way the catalog does.
+
+    A card that references a voice pack carries only `voice_id`; the pack owns
+    its own name. Reading `tts.voice` here instead made the two views disagree —
+    the character list showed "Amiya" (catalog resolves the pack) while this one
+    showed whatever the card still said from creation time ("Monika", copied when
+    the character was created and never refreshed after `voice_id` changed).
+    An embedded-mode card has no pack, so `tts.voice` stays its only source.
+    """
+    if not isinstance(card, dict):
+        return ""
+    tts = card.get("tts")
+    if not isinstance(tts, dict):
+        return ""
+    voice_id = str(tts.get("voice_id") or "").strip()
+    if voice_id:
+        try:
+            from app.character.voices import VoiceRegistry
+
+            return str(VoiceRegistry().get(voice_id)["name"])
+        except (KeyError, ValueError, OSError):
+            pass
+    return str(tts.get("voice") or "")
+
+
 def build_voice_status_view(
     runtime: Any, character_info: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -214,11 +240,7 @@ def build_voice_status_view(
     asr = providers.get("asr")
     tts = providers.get("tts")
     card = (character_info or {}).get("card", {})
-    voice_name = (
-        card.get("tts", {}).get("voice", "")
-        if isinstance(card, dict) and isinstance(card.get("tts"), dict)
-        else ""
-    )
+    voice_name = voice_display_name(card)
     if not voice_name:
         voice_name = str((character_info or {}).get("name", "角色声音"))
 

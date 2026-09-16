@@ -41,11 +41,15 @@ def test_character_voice_configuration_is_routed_with_separate_reply_and_referen
     turn.character = character
     monkeypatch.setattr(tts_step, "_PROJECT_ROOT", tmp_path)
 
-    # reply_language must NOT be forced as TTS text_lang: only an explicit
-    # tts.text_lang overrides the engine's content-based auto-detection.
+    # reply_language must NOT be forced as TTS text_lang — this card replies in
+    # Chinese while its reference is Japanese. The spoken language only gets
+    # declared when a segment actually carries `speech_text` in it, so with plain
+    # display text the engine is told to detect ("auto") rather than to read
+    # Chinese as Japanese and drop every word.
     assert tts_step._extract_voice_kwargs(turn) == {
         "engine": "gsvi-v2pro",
         "voice": "Lantern",
+        "text_lang": "auto",
         "prompt_lang": "ja",
         "prompt_text": "reference transcript",
         "ref_audio_path": str(model_dir / "reference.wav"),
@@ -146,9 +150,13 @@ def test_reply_language_does_not_follow_voice_reference_language(tmp_path: Path)
         message["content"] for message in messages if message["role"] == "system"
     )
 
-    assert "native language is Chinese" in system_text
-    assert "MUST be written in Chinese" in system_text
-    assert "native language is Japanese" not in system_text
+    # reply_language != the reference language means a split is active, so the
+    # prompt names BOTH: the reply language for the subtitle and the reference
+    # language for the spoken line. Asserting both is stronger than the old
+    # "reference language is absent" check, which a wrong-but-quiet prompt passes.
+    assert '"text" is what the reader sees: Chinese' in system_text
+    assert "is written in Japanese" in system_text
+    assert '"text" is what the reader sees: Japanese' not in system_text
 
 
 def test_cantonese_reply_language_is_not_silently_changed_to_english(tmp_path: Path):
@@ -167,8 +175,8 @@ def test_cantonese_reply_language_is_not_silently_changed_to_english(tmp_path: P
     system_text = "\n".join(
         message["content"] for message in messages if message["role"] == "system"
     )
-    assert "native language is Cantonese Chinese" in system_text
-    assert "MUST be written in Cantonese Chinese" in system_text
+    assert '"text" is what the reader sees: Cantonese Chinese' in system_text
+    assert "is written in Chinese" in system_text
 
 
 def test_previous_emotion_is_context_not_a_default_for_the_next_turn(tmp_path: Path):

@@ -310,6 +310,13 @@ def test_reference_character_creation_writes_only_a_thin_card(tmp_path):
     card = json.loads((character_dir / "character.json").read_text("utf-8"))
     assert card["live2d"]["model"] == "testmodel"
     assert card["tts"]["voice_id"] == "testvoice"
+    # The card names the pack and copies nothing from it. `voice`/`prompt_text`/
+    # `prompt_lang` used to be written here, and since `update_character` rewrites
+    # `voice_id` without refreshing them, a character whose pack changed kept the
+    # previous pack's values — jingyu's card shipped a Japanese pack beside
+    # monika's English reference line, and `spoken_language` reads the card's
+    # `prompt_lang` as a fallback when the pack cannot resolve.
+    assert card["tts"] == {"engine": "gsvi-v2pro", "voice_id": "testvoice"}
     # No assets were copied into the character directory.
     assert not (character_dir / "model").exists()
     assert not (tmp_path / "models" / "live2d-models" / "lantern").exists()
@@ -644,6 +651,8 @@ def test_character_detail_exposes_only_safe_editing_metadata(tmp_path):
         "persona": "persona",
         "personality_profile": {},
         "reply_language": "zh",
+        # Empty = "the voice pack decides"; only an explicit override is stored.
+        "speech_language": "",
         "model_id": "testmodel",
         "voice_id": "testvoice",
         "voice_name": "Test Voice",
@@ -725,7 +734,10 @@ def test_reference_character_update_preserves_unedited_card_and_index_fields(tmp
     assert updated["name"] == "Lantern Prime"
     assert stored["id"] == "lantern"
     assert stored["character_setting"] == "updated persona"
-    assert stored["identity"] == "original persona"
+    # `identity` used to be asserted here as the field that was NOT updated: a
+    # byte-identical copy of character_setting that nothing read. It was removed
+    # from the card schema on 2026-09-16; the unknown-field preservation this test
+    # is really about is still covered by the `future_*` assertions below.
     assert stored["future_extension"] == {"keep": True}
     assert stored["live2d"]["future_binding"] == "keep"
     assert stored["tts"]["future_voice_option"] == "keep"
@@ -759,7 +771,9 @@ def test_embedded_character_update_locks_resources_and_preserves_pack_fields(tmp
     assert detail["resource_references_editable"] is False
     assert after["tts"] == before["tts"]
     assert after["live2d"] == before["live2d"]
-    assert after["rules"] == before["rules"]
+    # (`rules` was the third pack field checked here. It carried no consumer in V3
+    # and was dropped from the card schema on 2026-09-16; tts/live2d above still
+    # cover what this test is for — pack fields surviving an update untouched.)
     with pytest.raises(ValueError, match="embedded character resources are read-only"):
         catalog.update("lantern", {"model_id": "another-model"})
 

@@ -53,21 +53,71 @@ class VoiceRegistry:
         """Absolute file paths plus metadata for a voice pack, or raise KeyError."""
         voice_dir = self._voice_dir(voice_id)
         manifest = self._manifest(voice_id)
+        asset_errors: dict[str, str] = {}
+
+        def usable_path(key: str, raw: object) -> str:
+            path, reason = self._resolve_path(voice_dir, raw)
+            if reason:
+                if reason != "not set":
+                    asset_errors[key] = reason
+                return ""
+            if not Path(path).is_file():
+                asset_errors[key] = "file missing"
+                return ""
+            return path
+
         resolved: dict[str, Any] = {
             "id": voice_id,
             "name": str(manifest.get("name") or voice_id),
             "prompt_text": str(manifest.get("prompt_text") or ""),
             "prompt_lang": str(manifest.get("prompt_lang") or "en"),
-            "ref_audio": self._abs(voice_dir, manifest.get("ref", "")),
-            "gpt_weights": self._abs(voice_dir, manifest.get("gpt", "")),
-            "sovits_weights": self._abs(voice_dir, manifest.get("vits", "")),
+            "ref_audio": usable_path("ref", manifest.get("ref", "")),
+            "gpt_weights": usable_path("gpt", manifest.get("gpt", "")),
+            "sovits_weights": usable_path("vits", manifest.get("vits", "")),
         }
+        if asset_errors:
+            resolved["asset_errors"] = asset_errors
         # Per-emotion delivery overrides (temperature/speed_factor...) consumed
         # by TTSStep._apply_emotion_params. Copied verbatim — an absent or
         # malformed key simply falls through to the built-in defaults there.
         emotion_params = manifest.get("emotion_params")
         if isinstance(emotion_params, dict):
             resolved["emotion_params"] = emotion_params
+        # Optional per-emotion references. The reference audio is the only TTS lever
+        # with a measured effect (see docs/llm-tts-control-audit.md), and this is what
+        # lets the turn's emotion reach it. Every entry goes through `_abs`, so a path
+        # trying to escape the pack is dropped exactly as `ref` is; a clip that is
+        # simply missing is dropped too, because one bad entry must not make the whole
+        # pack unusable.
+        ref_by_emotion: dict[str, dict[str, str]] = {}
+        rejected: dict[str, str] = {}
+        declared = manifest.get("ref_audio")
+        if isinstance(declared, dict):
+            for emotion, entry in declared.items():
+                key = str(emotion).strip().lower()
+                if not key or not isinstance(entry, dict):
+                    rejected[str(emotion)] = "malformed entry"
+                    continue
+                path, reason = self._resolve_path(voice_dir, entry.get("ref", ""))
+                if reason:
+                    rejected[key] = reason
+                    continue
+                if not Path(path).is_file():
+                    rejected[key] = "file missing"
+                    continue
+                ref_by_emotion[key] = {
+                    "ref_audio": path,
+                    "prompt_text": str(entry.get("prompt_text") or ""),
+                }
+        if ref_by_emotion:
+            resolved["ref_audio_by_emotion"] = ref_by_emotion
+        # A dropped entry used to vanish without a trace: the emotion silently fell
+        # back to the pack's default reference, which sounds like "her anger sounds
+        # normal" and nothing anywhere said why. The reason now travels with the
+        # resolution so the descriptor (and the UI showing it) can report it. Not
+        # logged here on purpose — this runs several times per turn.
+        if rejected:
+            resolved["ref_audio_rejected"] = rejected
         return resolved
 
     # ── write ────────────────────────────────────────────────────────────
@@ -105,16 +155,28 @@ class VoiceRegistry:
             raise ValueError(f"voice already exists: {voice_id}")
         self._voices_dir.mkdir(parents=True, exist_ok=True)
         voice_dir.mkdir()
+        # `reference_only` stores the weights as `@engine/...` instead of copying them
+        # in: the engine's asset root is their native home and the engine's own picker
+        # scans it, so a second 313 MB copy per voice buys nothing. The reference audio
+        # is always copied — it is the app's asset, the engine never reads it from disk.
+        reference_only = bool(spec.get("reference_only"))
         try:
-            shutil.copy2(ref, voice_dir / ref.name)
-            shutil.copy2(gpt, voice_dir / gpt.name)
-            shutil.copy2(vits, voice_dir / vits.name)
+            if reference_only:
+                gpt_value = self._engine_reference(gpt, "t2s_model")
+                vits_value = self._engine_reference(vits, "vits_model")
+                ref_value = ref.name
+                shutil.copy2(ref, voice_dir / ref.name)
+            else:
+                gpt_value, vits_value, ref_value = gpt.name, vits.name, ref.name
+                shutil.copy2(ref, voice_dir / ref.name)
+                shutil.copy2(gpt, voice_dir / gpt.name)
+                shutil.copy2(vits, voice_dir / vits.name)
             manifest = {
                 "id": voice_id,
                 "name": name,
-                "ref": ref.name,
-                "gpt": gpt.name,
-                "vits": vits.name,
+                "ref": ref_value,
+                "gpt": gpt_value,
+                "vits": vits_value,
                 "prompt_text": prompt_text,
                 "prompt_lang": prompt_lang,
             }
@@ -139,13 +201,44 @@ class VoiceRegistry:
             raise KeyError(f"voice not found: {voice_id}") from exc
 
     def _descriptor(self, voice_id: str, data: dict[str, Any]) -> dict[str, Any]:
-        return {
+        descriptor = {
             "id": voice_id,
             "name": str(data.get("name") or voice_id),
             "prompt_text": str(data.get("prompt_text") or ""),
             "prompt_lang": str(data.get("prompt_lang") or "en"),
             "configured": self._configured(voice_id, data),
         }
+        # Read-only coverage, so the UI can say how many emotions this pack can voice
+        # without the manifest having to be opened. Absent for single-reference packs,
+        # which is every pack that predates the field.
+        declared = data.get("ref_audio")
+        if isinstance(declared, dict) and declared:
+            voice_dir = self._voice_dir(voice_id)
+            usable: list[str] = []
+            rejected: dict[str, str] = {}
+            for emotion, entry in declared.items():
+                key = str(emotion).strip().lower()
+                if not key or not isinstance(entry, dict):
+                    rejected[str(emotion)] = "malformed entry"
+                    continue
+                path = self._abs(voice_dir, entry.get("ref", ""))
+                if not path:
+                    rejected[key] = "path outside the pack"
+                    continue
+                if not Path(path).is_file():
+                    rejected[key] = "file missing"
+                    continue
+                usable.append(key)
+            descriptor["emotion_refs"] = {
+                "declared": len(declared),
+                "usable": len(usable),
+                "emotions": sorted(usable),
+            }
+            # Present only when something was dropped, so a healthy pack stays quiet
+            # and the UI has nothing to explain.
+            if rejected:
+                descriptor["emotion_refs"]["rejected"] = rejected
+        return descriptor
 
     def _configured(self, voice_id: str, data: dict[str, Any]) -> bool:
         """True when every asset the manifest declares is present on disk.
@@ -155,14 +248,74 @@ class VoiceRegistry:
         pack that declares GPT/SoVITS weights must ship all of them.
         """
         voice_dir = self._voice_dir(voice_id)
-        return bool(data.get("ref")) and all(
-            (voice_dir / str(data[key])).is_file()
-            for key in ("ref", "gpt", "vits")
-            if data.get(key)
-        )
+        if not data.get("ref"):
+            return False
+        # Same resolution as resolve(). The old version joined the path by hand, so a
+        # manifest could read "configured" here while resolve() refused to hand the
+        # path over at all — two answers to one question, and the disagreement was
+        # invisible.
+        for key in ("ref", "gpt", "vits"):
+            raw = data.get(key)
+            if not raw:
+                continue
+            path, reason = self._resolve_path(voice_dir, raw)
+            if reason or not Path(path).is_file():
+                return False
+        return True
+
+    # A manifest may name two roots and no others: its own directory, and the
+    # engine's asset root. Weights natively live under the latter (the engine's own
+    # picker scans it), and keeping a second 313 MB copy inside every pack buys
+    # nothing. "@engine/<path>" names that root explicitly, so an author never has to
+    # count "../" and a reader never has to work out where a path lands.
+    _ENGINE_SUBPATH = ("models", "tts")
+    _ENGINE_PREFIX = "@engine/"
+
+    def _engine_reference(self, path: Path, field: str) -> str:
+        """`@engine/<...>` for a file inside the engine asset root.
+
+        Used when installing a pack that references weights instead of copying them.
+        Raises rather than storing a path the resolver would later refuse — the whole
+        point of `reference_only` is that the stored value is usable.
+        """
+        root = self._engine_root()
+        try:
+            return self._ENGINE_PREFIX + path.resolve().relative_to(root).as_posix()
+        except ValueError as exc:
+            raise ValueError(
+                f"{field} must be inside the engine asset root ({root}) to be "
+                f"referenced without copying; got {path}"
+            ) from exc
+
+    def _engine_root(self) -> Path:
+        return self._base.joinpath(*self._ENGINE_SUBPATH).resolve()
+
+    def _resolve_path(self, voice_dir: Path, value: object) -> tuple[str, str]:
+        """(absolute path, reason). Reason is "" when the path is usable.
+
+        The previous version returned "" for anything outside the pack and said
+        nothing, so a manifest pointing somewhere legitimate looked exactly like a
+        resource that was missing — the failure surfaced far away, as "the voice
+        sounds wrong". Every refusal now carries why.
+        """
+        text = str(value or "").strip()
+        if not text:
+            return "", "not set"
+        if text.startswith(self._ENGINE_PREFIX):
+            target = (self._engine_root() / text[len(self._ENGINE_PREFIX):]).resolve()
+        else:
+            target = (voice_dir / text).resolve()
+        for root in (voice_dir.resolve(), self._engine_root()):
+            try:
+                target.relative_to(root)
+                return str(target), ""
+            except ValueError:
+                continue
+        return "", "path outside the pack and the engine asset root"
 
     @staticmethod
     def _abs(voice_dir: Path, relative: object) -> str:
+        """Path only, no reason — kept for callers that do not report failures."""
         value = str(relative or "").strip()
         if not value:
             return ""

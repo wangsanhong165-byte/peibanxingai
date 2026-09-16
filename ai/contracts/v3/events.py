@@ -142,6 +142,16 @@ class AssistantSegment(PayloadModel):
     text: str
     emotion: str
     behavior: str
+    # Bilingual characters speak a translation while the subtitle keeps the
+    # original, so the two are separate fields (see app/runtime/speech_language).
+    # The emitter has always sent this; the contract did not declare it, and
+    # `extra="forbid"` turned every such turn's `assistant.text.completed` into a
+    # ValidationError — the turn never completed and the client sat in
+    # "thinking" forever (observed in bridge.log 2026-09-15). The frontend
+    # already declares it (runtime/event-types.ts:131) and the choreography
+    # reads it (PerformanceDirector.secondCueDelayMs), so declaring it here is
+    # the side that was missing, not the emission.
+    speech_text: str = ""
 
 
 class AssistantTextCompletedPayload(PayloadModel):
@@ -173,6 +183,12 @@ class MotionPlanPayload(PayloadModel):
 
 class CharacterIntentSegmentPayload(PayloadModel):
     text: str | None = None
+    # Spoken form for bilingual characters (app/runtime/speech_language). Same
+    # omission as AssistantSegment above: the emitter sent it, the contract did
+    # not declare it, `extra="forbid"` rejected every intent carrying it and the
+    # turn died with "TTS unavailable (3 validation errors ... segments.N.
+    # speech_text)". The frontend contract declares it (runtime/event-types.ts).
+    speech_text: str | None = None
     emotion: str | None = None
     leak: str | None = None
     behavior: str | None = None

@@ -1,0 +1,55 @@
+{
+  "id": "qiong",
+  "name": "穹妹",
+  "ref": "refs/neutral.wav",
+  "prompt_text": "この服、洗濯機で洗ったらクシャクシャになる",
+  "prompt_lang": "ja",
+  "gpt": "@engine/GPT-SoVITS-v2pro-20250604-nvidia50/GPT_weights_v2ProPlus/穹妹/qiong2000-20-e30.ckpt",
+  "vits": "@engine/GPT-SoVITS-v2pro-20250604-nvidia50/SoVITS_weights_v2ProPlus/穹妹/qiong2000-20_e20_s1660.pth",
+  "ref_audio": {
+    "neutral": {
+      "ref": "refs/neutral.wav",
+      "prompt_text": "この服、洗濯機で洗ったらクシャクシャになる"
+    },
+    "calm": {
+      "ref": "refs/calm.wav",
+      "prompt_text": "グラウンドの隅に寄せられた朝礼台の上に寝ころぶ。"
+    },
+    "happy": {
+      "ref": "refs/happy.wav",
+      "prompt_text": "えへ、ごめん。でも、春がいたから嬉しくて。"
+    },
+    "joyful": {
+      "ref": "refs/joyful.wav",
+      "prompt_text": "うふふ、春は騙されやすい"
+    },
+    "playful": {
+      "ref": "refs/playful.wav",
+      "prompt_text": "もう春ってば調子良すぎ"
+    },
+    "love": {
+      "ref": "refs/love.wav",
+      "prompt_text": "私も春が好き 誰にも負けないぐらい"
+    },
+    "sad": {
+      "ref": "refs/sad.wav",
+      "prompt_text": "ごめんなさい、ハル"
+    },
+    "angry": {
+      "ref": "refs/angry.wav",
+      "prompt_text": "引きこもりなめないでよね"
+    },
+    "surprised": {
+      "ref": "refs/surprised.wav",
+      "prompt_text": "え、今_ど、どういうこと_ 取ってよ、ハルー!"
+    },
+    "shy": {
+      "ref": "refs/shy.wav",
+      "prompt_text": "た、確かに。久しぶりにパソコンでネットに繋いだから。"
+    },
+    "pout": {
+      "ref": "refs/pout.wav",
+      "prompt_text": "別に私もお腹空いてたからついでに作っただけで"
+    }
+  }
+}
