@@ -67,11 +67,14 @@ test('overlapping action steps compose into one continuous parameter track', () 
   const anticipation = sampleMotionKeyframes(preset.keyframes, 70)
   const trackKeys = preset.keyframes.map(frame => `${frame.parameter}:${frame.time}`)
 
-  assert.equal(peak['head.y'], 4.5)
+  // 2026-09-15 amplitude pass: the lean was only reaching 24% of the
+  // calibrated ±16 band, so head pitch went 4.5 -> 5.5 (and the tail now lifts
+  // a little on the approach). Figures below track that peak.
+  assert.equal(peak['head.y'], 5.5)
   assert.equal(peak['body.y'], 1.5)
   // 2026-09-07 budget re-allocation: lean is HEAD-led now (body.y dead
   // channel) — head moves first, torso is the small residual.
-  assert.equal(anticipation['head.y'], -0.36)
+  assert.equal(anticipation['head.y'], -0.44)
   // body.y at the anticipation instant: tiny rise (Hermite smooth start),
   // far from its peak — torso lags the head-led move.
   assert.ok(

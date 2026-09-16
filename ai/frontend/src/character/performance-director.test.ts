@@ -154,7 +154,10 @@ test('speech gets duration-aware local choreography when the LLM omits motion', 
   assert.equal(expressive.motionPlan!.steps.length, 1)
   // 2026-09-08 calibration follow-up: beats used to attenuate to <=0.55 of
   // the calibrated peaks and real turns read as "no motion" (真机 你喜欢
-  // 吃什么). The floor is now 0.62 — readability is governed by beat
+  // 吃什么). 2026-09-15: the PHRASE PEAK stays inside the calibrated band so a
+  // gesture is always readable — what changed is that the level now follows the
+  // input instead of being pinned at the floor (89.5% of measured real
+  // segments landed exactly on it). Readability is still governed by beat
   // DURATION (>=850ms locks), not by amplitude suppression.
   assert.ok(expressive.motionPlan!.steps[0].intensity >= 0.62)
   assert.ok(expressive.motionPlan!.steps[0].intensity <= 0.92)
@@ -168,6 +171,30 @@ test('speech gets duration-aware local choreography when the LLM omits motion', 
   assert.ok(neutralIntent.motionPlan)
   assert.equal(neutralIntent.motionPlan!.steps.length, 1)
   assert.ok(neutralIntent.motionPlan!.steps[0].intensity >= 0.62)
+})
+
+test('a three-beat line keeps its internal dynamics instead of one flat level', () => {
+  let now = 0
+  const director = new PerformanceDirector(() => now)
+  director.stage({ ...base, turnId: 'turn-dynamics' }, [
+    { text: '这是一句足够长的话，用来触发三拍编排，并验证这句话内部有没有力度层次。', durationMs: 7_000 },
+  ])
+  director.onAudioStart('turn-dynamics', 7_000, 0)
+
+  const intent = director.update()[0]
+  assert.ok(intent.motionPlan)
+  const intensities = intent.motionPlan!.steps.map(step => step.intensity)
+  assert.equal(intensities.length, 3)
+  // 2026-09-15 amplitude rewire: the absolute 0.62 floor used to swallow the
+  // beat-order multipliers (0.9 and 0.82 both land under it), so every beat of
+  // a line played at the same size — 98.1% of closing beats sat exactly on the
+  // floor and 19 of 57 measured real phrases had no shape at all. The floor is
+  // now relative to the phrase peak, so a line must show a level difference.
+  const spread = Math.max(...intensities) / Math.min(...intensities)
+  assert.ok(spread >= 1.2, `beats should differ in level, got ${intensities.join(', ')}`)
+  assert.ok(Math.max(...intensities) <= 0.92)
+  // ...and the quietest beat must not fall out of the calibrated band either.
+  assert.ok(Math.min(...intensities) >= 0.62 * 0.72)
 })
 
 test('same-mood consecutive turns rotate the beat family instead of replaying it', () => {
@@ -290,7 +317,38 @@ test('a fully populated but front-loaded LLM plan reserves a later speech beat',
 
   const cue = director.update()[0]
   assert.equal(cue.motionPlan?.steps.length, 3)
-  assert.ok((cue.motionPlan?.steps.at(-1)?.atMs ?? 0) >= 7_000)
+  // The invariant is "the closing gesture lands in the late tail"; the code's
+  // own floor is 0.62 of the utterance (the fractions clamp). The previous
+  // assertion pinned an absolute 7000 ms, which was one hash realisation rather
+  // than the design — it broke as soon as the per-segment hash changed
+  // (2026-09-15). Assert the design floor, plus that the reserved beat really
+  // is a new gesture rather than one of the source steps.
+  assert.ok((cue.motionPlan?.steps.at(-1)?.atMs ?? 0) >= 10_000 * 0.62)
+  assert.ok((cue.motionPlan?.steps.at(-1)?.atMs ?? 0) > 700)
+})
+
+test('segments of one turn do not share a single rhythm grid', () => {
+  let now = 0
+  const director = new PerformanceDirector(() => now)
+  const segments = [
+    { text: '第一段够长，用来触发三拍编排并观察拍点分布。', emotion: 'playful', durationMs: 6_000 },
+    { text: '第二段也够长，情绪相同，但节律不应该复制第一段。', emotion: 'playful', durationMs: 6_000 },
+  ]
+  director.stage({ ...base, turnId: 'turn-rhythm' }, segments)
+  director.onAudioStart('turn-rhythm', 6_000, 0)
+  const first = director.update()[0]!.motionPlan!.steps
+    .map(step => `${step.atMs}:${step.primitive}:${step.intensity.toFixed(4)}`)
+
+  now = 6_000
+  director.onAudioStart('turn-rhythm', 6_000, 1)
+  const second = director.update()[0]!.motionPlan!.steps
+    .map(step => `${step.atMs}:${step.primitive}:${step.intensity.toFixed(4)}`)
+
+  // 2026-09-15 (真人感): the hash was the turnId alone, so every segment of a
+  // turn reused the identical onset grid, jitter and rotation — the same
+  // rhythmic motif delivered three times. A person does not phrase three
+  // sentences on one metronome.
+  assert.notDeepEqual(second, first)
 })
 
 test('measured segment durations anchor cues exactly (per-clip playback)', () => {
@@ -385,6 +443,37 @@ test('partial measurement falls back to weighted estimation', () => {
   director.onAudioStart('turn-1', 4_000)
   // Should not throw and should produce both cues via the weight path.
   assert.equal(director.update().length, 1)
+})
+
+test('a bilingual segment is timed by the spoken line, not the subtitle', () => {
+  // Cue spacing in the fallback path is weighted by character count, so it must
+  // count the line the voice performs. The probe measures when the second cue
+  // fires rather than assuming the distribution's arithmetic.
+  const SPOKEN = 'はい、わかりました。それではまた明日お会いしましょう。'
+  const secondCueDelayMs = (second: Record<string, unknown>) => {
+    for (let elapsed = 0; elapsed <= 6_000; elapsed += 100) {
+      let now = 1_000
+      const director = new PerformanceDirector(() => now)
+      director.stage(base, [
+        { text: '第一段。', emotion: 'shy', behavior: 'speak', durationMs: 500 },
+        { text: '第二段。', emotion: 'angry', behavior: 'speak', ...second },
+      ])
+      director.onAudioStart('turn-1', 6_000)
+      director.update()
+      now += elapsed
+      if (director.update().length > 0) return elapsed
+    }
+    return Number.POSITIVE_INFINITY
+  }
+
+  const spokenGoverns = secondCueDelayMs({ speech_text: SPOKEN })
+  const sameLengthAsPlainText = secondCueDelayMs({ text: SPOKEN })
+  const subtitleOnly = secondCueDelayMs({})
+
+  // The spoken line is what gets measured...
+  assert.equal(spokenGoverns, sameLengthAsPlainText)
+  // ...and the four-character subtitle is emphatically not.
+  assert.notEqual(spokenGoverns, subtitleOnly)
 })
 
 test('segments without emotion inherit the previous segment mood (prevExpression)', () => {

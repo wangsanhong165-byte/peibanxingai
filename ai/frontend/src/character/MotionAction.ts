@@ -354,9 +354,11 @@ function primitiveFrames(primitive: MotionPrimitive): PrimitiveFrame[] {
       // reads at ±1), body is not.
       return [
         { progress: 0, values: { 'head.y': 0 } },
-        { progress: .10, values: { 'head.y': -9, 'ear.left.forward': .26, 'ear.right.forward': .26 } },
-        { progress: .40, values: { 'head.y': -10, 'ear.left.forward': .3, 'ear.right.forward': .3 } },
-        { progress: .72, values: { 'head.y': 5, 'ear.left.forward': .1, 'ear.right.forward': .1 } },
+        // 2026-09-15: ears lead the head by one frame (a cat's ears answer
+        // before the chin does) and carry ~0.45 of their ±1 range.
+        { progress: .08, values: { 'head.y': -5, 'head.z': 1.1, 'ear.left.forward': .6, 'ear.right.forward': .6 } },
+        { progress: .36, values: { 'head.y': -10, 'ear.left.forward': .68, 'ear.right.forward': .68 } },
+        { progress: .72, values: { 'head.y': 5, 'ear.left.forward': .15, 'ear.right.forward': .15 } },
         { progress: 1, values: { 'head.y': 0 } },
       ]
     case 'tilt_left':
@@ -365,43 +367,57 @@ function primitiveFrames(primitive: MotionPrimitive): PrimitiveFrame[] {
       // at 12deg (user report: 快速歪头). Weighted attack + soft overshoot.
       // 2026-09-08 ear accent: the LOW-side ear folds back, the high side
       // perks — head-tilt ear language.
+      // 2026-09-16 (measured in pixels, not parameters): the fold was 2.1x the
+      // perk, so the two ears travelled very different distances across a turn
+      // (pixel motion per head-motion: left 0.59 vs right 0.75) and read as
+      // inconsistent rather than as one gesture. Now 1.3:1 — the language is
+      // unchanged, the imbalance is gone.
+      // 2026-09-15: a small same-side tail flick. The tail is a lever, so it
+      // answers a committed head tilt without needing much travel.
       return [
-        { progress: 0, values: { 'head.z': 0 } },
-        { progress: .2, values: { 'head.z': -12, 'ear.left.forward': -.38, 'ear.right.forward': .16 } },
-        { progress: .55, values: { 'head.z': -13.5, 'ear.left.forward': -.42, 'ear.right.forward': .18 } },
-        { progress: .85, values: { 'head.z': -11, 'ear.left.forward': -.3, 'ear.right.forward': .12 } },
-        { progress: 1, values: { 'head.z': 0 } },
+        { progress: 0, values: { 'head.z': 0, 'tail.z': 0 } },
+        { progress: .18, values: { 'head.z': -7, 'head.x': -2.2, 'ear.left.forward': -.68, 'ear.right.forward': .52, 'tail.z': -2 } },
+        { progress: .5, values: { 'head.z': -13.5, 'head.x': -3.4, 'ear.left.forward': -.76, 'ear.right.forward': .58, 'tail.z': -3.2 } },
+        { progress: .8, values: { 'head.z': -11, 'head.x': -2.6, 'ear.left.forward': -.5, 'ear.right.forward': .38, 'tail.z': -2 } },
+        { progress: 1, values: { 'head.z': 0, 'tail.z': 0 } },
       ]
     case 'tilt_right':
       return [
-        { progress: 0, values: { 'head.z': 0 } },
-        { progress: .2, values: { 'head.z': 12, 'ear.right.forward': -.38, 'ear.left.forward': .16 } },
-        { progress: .55, values: { 'head.z': 13.5, 'ear.right.forward': -.42, 'ear.left.forward': .18 } },
-        { progress: .85, values: { 'head.z': 11, 'ear.right.forward': -.3, 'ear.left.forward': .12 } },
-        { progress: 1, values: { 'head.z': 0 } },
+        { progress: 0, values: { 'head.z': 0, 'tail.z': 0 } },
+        { progress: .18, values: { 'head.z': 7, 'head.x': 2.2, 'ear.right.forward': -.68, 'ear.left.forward': .52, 'tail.z': 2 } },
+        { progress: .5, values: { 'head.z': 13.5, 'head.x': 3.4, 'ear.right.forward': -.76, 'ear.left.forward': .58, 'tail.z': 3.2 } },
+        { progress: .8, values: { 'head.z': 11, 'head.x': 2.6, 'ear.right.forward': -.5, 'ear.left.forward': .38, 'tail.z': 2 } },
+        { progress: 1, values: { 'head.z': 0, 'tail.z': 0 } },
       ]
     case 'lean_forward':
       // 2026-09-07 budget re-allocation: body.y pitch is a visually dead
       // channel on shirone (user slider test, max = imperceptible) — the
       // lean-in reads through HEAD pitch with a small torso residual.
       // 2026-09-08: ears fold back on the approach (shy lean-in language).
+      // 2026-09-15: head pitch 4.5 -> 5.5 (the lean was only reaching 24% of
+      // the calibrated band) and the tail lifts a little on the approach.
       return weightedFrames({
-        'head.y': 4.5, 'body.y': 1.5,
-        'ear.left.forward': -.26, 'ear.right.forward': -.26,
+        'head.y': 5.5, 'head.z': 1.4, 'body.y': 1.5, 'tail.z': 2.4,
+        'ear.left.forward': -.55, 'ear.right.forward': -.55,
       })
     case 'lean_back':
-      return weightedFrames({ 'head.y': -3.5, 'body.y': -1 })
+      return weightedFrames({ 'head.y': -3.5, 'head.z': -1.2, 'body.y': -1, 'tail.z': -1.8 })
     case 'sway':
       // 2026-09-08 calibration rewire: body.x is a visually DEAD channel
       // (±10 full swing diffs below idle jitter), so the weight shift reads
       // through head.z tilt with a token torso residual and a counter-gaze —
       // the eyes stay with the viewer while the weight travels.
+      // 2026-09-15: the TAIL carries the weight shift too. It is the strongest
+      // channel on this model (root calibrated across ±45) and the last visible
+      // trace of the torso, so a weight shift that never reaches it reads as a
+      // floating head. Measured before this change: the tail root travelled
+      // 0.83 of its 90-unit band during real speech — 0.9%, i.e. frozen.
       return [
-        { progress: 0, values: { 'body.x': 0, 'head.z': 0, 'eye.x': 0 } },
-        { progress: .16, values: { 'body.x': -2.2, 'head.z': -5.4, 'eye.x': .15 } },
-        { progress: .45, values: { 'body.x': -2.4, 'head.z': -5.8, 'eye.x': .18 } },
-        { progress: .78, values: { 'body.x': 2, 'head.z': 4.9, 'eye.x': -.14 } },
-        { progress: 1, values: { 'body.x': 0, 'head.z': 0, 'eye.x': 0 } },
+        { progress: 0, values: { 'body.x': 0, 'head.z': 0, 'eye.x': 0, 'tail.z': 0 } },
+        { progress: .16, values: { 'body.x': -2.2, 'head.z': -5.4, 'eye.x': .15, 'tail.z': -6 } },
+        { progress: .45, values: { 'body.x': -2.4, 'head.z': -5.8, 'eye.x': .18, 'tail.z': -6.5 } },
+        { progress: .78, values: { 'body.x': 2, 'head.z': 4.9, 'eye.x': -.14, 'tail.z': 5 } },
+        { progress: 1, values: { 'body.x': 0, 'head.z': 0, 'eye.x': 0, 'tail.z': 0 } },
       ]
     case 'look_left':
       return fluidLookFrames(-1)
@@ -409,7 +425,13 @@ function primitiveFrames(primitive: MotionPrimitive): PrimitiveFrame[] {
       return fluidLookFrames(1)
     case 'breathe':
       // body.y dead channel — the breath beat rides the head instead.
-      return fluidFrames({ 'head.y': 2 })
+      // 2026-09-15: 2 -> 3.2 head pitch and a small ear settle. At 2 the beat
+      // was 11% of the calibrated band, i.e. it occupied a beat slot in six
+      // emotion tables and showed nothing.
+      return fluidFrames({
+        'head.y': 3.2,
+        'ear.left.forward': -.2, 'ear.right.forward': -.2,
+      })
     case 'shrug':
       // 2026-09-08: the readable shrug on shirone is the head.z
       // shoulder-illusion + a small head tuck; body.y stays a token residual
@@ -417,7 +439,7 @@ function primitiveFrames(primitive: MotionPrimitive): PrimitiveFrame[] {
       // skeleton can't show through actual shoulders.
       return combinedFrames({
         'head.z': 4, 'head.y': -1.4, 'body.y': .8,
-        'ear.left.forward': .32, 'ear.right.forward': .32,
+        'ear.left.forward': .6, 'ear.right.forward': .6,
       })
     case 'peek': {
       // 口是心非泄露帧: eyes dart back toward the user while the head stays
@@ -493,12 +515,19 @@ function fluidFrames(values: Record<string, number>): PrimitiveFrame[] {
 function fluidLookFrames(side: -1 | 1): PrimitiveFrame[] {
   // Eyes lead the glance, head follows late, then both ease back — a look
   // is never one rigid axis.
+  // 2026-09-15: 7 -> 8 (a glance was reaching only 31% of the ±20 band, which
+  // is the difference between "noticing something" and "barely moving").
+  // 2026-09-16 whole-body: a glance is a 3-D head move, not a bare yaw — the
+  // head tilts slightly toward the same side and the tail answers the turn.
+  // Measured before: head.x against head.z was -0.20 and against the tail 0.02
+  // on the real app, because look_* moved head.x alone while tilt_* moved
+  // head.z and the tail — the neck and the tail had no common cause.
   return [
-    { progress: 0, values: { 'eye.x': 0, 'head.x': 0 } },
-    { progress: .14, values: { 'eye.x': side * .75, 'head.x': 0 } },
-    { progress: .5, values: { 'eye.x': side * .6, 'head.x': side * 7 } },
-    { progress: .85, values: { 'eye.x': side * .18, 'head.x': side * 5.2 } },
-    { progress: 1, values: { 'eye.x': 0, 'head.x': 0 } },
+    { progress: 0, values: { 'eye.x': 0, 'head.x': 0, 'head.z': 0, 'tail.z': 0 } },
+    { progress: .14, values: { 'eye.x': side * .75, 'head.x': 0, 'head.z': 0, 'tail.z': 0 } },
+    { progress: .5, values: { 'eye.x': side * .6, 'head.x': side * 8, 'head.z': side * 3, 'tail.z': side * 2.4 } },
+    { progress: .85, values: { 'eye.x': side * .18, 'head.x': side * 6, 'head.z': side * 2.2, 'tail.z': side * 1.7 } },
+    { progress: 1, values: { 'eye.x': 0, 'head.x': 0, 'head.z': 0, 'tail.z': 0 } },
   ]
 }
 

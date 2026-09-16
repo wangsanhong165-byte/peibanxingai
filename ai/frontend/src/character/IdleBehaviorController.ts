@@ -304,8 +304,10 @@ export class IdleBehaviorController {
       this._twitchDuration = this._twitchType === 'ear'
         ? 0.5
         : this._twitchType === 'head' ? 1.6 : 2.2
+      // 2026-09-15: the ear channel is ±1 wide (calibration doc); a 3.5-6.0
+      // twitch pinned it at the stop instead of twitching it.
       this._twitchAmp = this._twitchType === 'ear'
-        ? 3.5 + this._twitchRng() * 2.5
+        ? 0.6 + this._twitchRng() * 0.28
         : this._twitchType === 'head'
           ? 0.7 + this._twitchRng() * 0.6
           : 0.5 + this._twitchRng() * 0.4

@@ -81,19 +81,19 @@
     },
     "ear.left.forward": {
       "target": "Param239",
-      "min": -30,
-      "max": 30
+      "min": -1,
+      "max": 1
     },
     "ear.right.forward": {
       "target": "Param250",
-      "min": -30,
-      "max": 30
+      "min": -1,
+      "max": 1
     },
     "tail.z": {
       "target": "Param_Angle_Rotation_1_ArtMesh572",
-      "scale": 0.2,
-      "min": -2.2,
-      "max": 2.2
+      "scale": 0.6,
+      "min": -18,
+      "max": 18
     },
     "tail.segment01": {
       "target": "Param_Angle_Rotation_1_ArtMesh571",
@@ -263,17 +263,17 @@
         {
           "time": 240,
           "parameter": "ear.left.forward",
-          "value": 8
+          "value": 1
         },
         {
           "time": 600,
           "parameter": "ear.left.forward",
-          "value": -2
+          "value": -0.25
         },
         {
           "time": 1050,
           "parameter": "ear.left.forward",
-          "value": 1
+          "value": 0.125
         },
         {
           "time": 1300,
@@ -288,17 +288,17 @@
         {
           "time": 320,
           "parameter": "ear.right.forward",
-          "value": -7
+          "value": -0.875
         },
         {
           "time": 720,
           "parameter": "ear.right.forward",
-          "value": 2
+          "value": 0.25
         },
         {
           "time": 1120,
           "parameter": "ear.right.forward",
-          "value": -1
+          "value": -0.125
         },
         {
           "time": 1300,

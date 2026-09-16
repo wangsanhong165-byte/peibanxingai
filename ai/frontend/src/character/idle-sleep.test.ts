@@ -79,8 +79,12 @@ test('deep sleep keeps life signals: ear twitches, head drift, breath — no sta
     idle.update(0.1, true, focus)
     const s = idle.getSnapshot()
     const ear = Math.max(Math.abs(s.earLeftForward), Math.abs(s.earRightForward))
-    if (ear > 1 && !inEarEvent) { earEvents += 1; inEarEvent = true }
-    if (ear < 0.2) inEarEvent = false
+    // Thresholds are in REAL parameter units: the moc range of Param239/250 is
+    // -1..1 (read from the model: __SOULLINK_MODEL_CAPABILITY__.parameters), so
+    // the previous >1 / <=6.5 bounds were measuring how much the twitch WROTE,
+    // not how far the ear moved — every twitch pinned the channel at its stop.
+    if (ear > 0.2 && !inEarEvent) { earEvents += 1; inEarEvent = true }
+    if (ear < 0.05) inEarEvent = false
     earPeak = Math.max(earPeak, ear)
     headZmin = Math.min(headZmin, s.headZ)
     headZmax = Math.max(headZmax, s.headZ)
@@ -88,7 +92,7 @@ test('deep sleep keeps life signals: ear twitches, head drift, breath — no sta
     bodyXmax = Math.max(bodyXmax, s.bodyX)
   }
   assert.ok(earEvents >= 2, `expected ≥2 ear twitch episodes in 90s deep sleep, got ${earEvents}`)
-  assert.ok(earPeak <= 6.5, `ear twitch too violent: ${earPeak.toFixed(2)}°`)
+  assert.ok(earPeak <= 1.0, `ear twitch past the real range: ${earPeak.toFixed(2)}`)
   // 头部在 ±7° 静态睡姿之上仍有漂移/深移活动，不是钉死的
   assert.ok(headZmax - headZmin > 1.0,
     `deep-sleep headZ frozen: span ${(headZmax - headZmin).toFixed(2)}°`)
@@ -145,7 +149,8 @@ test('deep-sleep tail drifts slowly instead of awake-wag or freeze', () => {
   assert.ok(crossings.count >= 2 && crossings.count <= 8,
     `deep-sleep tail crossings ${crossings.count} — must drift slowly, not wag or freeze`)
   // 耳抽动透过引擎帧到达模型逻辑层
-  assert.ok(earPeak > 2, `no ear twitch reached engine output: peak ${earPeak.toFixed(2)}°`)
+  // 0.5 of the -1..1 range is a clearly readable ear move (calibration doc).
+  assert.ok(earPeak > 0.5, `no ear twitch reached engine output: peak ${earPeak.toFixed(2)}`)
   // 呼吸起伏仍在（谷底不越 -0.9 前倾线由审计脚本守）
   assert.ok(bodyYmax - bodyYmin > 0.6,
     `sleep breath bob vanished: span ${(bodyYmax - bodyYmin).toFixed(2)}`)

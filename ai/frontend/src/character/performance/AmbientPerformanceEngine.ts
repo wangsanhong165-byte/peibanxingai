@@ -61,6 +61,17 @@ export class AmbientPerformanceEngine {
   private residueWasIdle = false
   private clockSeconds = 0
   private lastSwitchAt = -10
+  /** Lateral sign of the static stance, flipped once per emotion EPISODE
+   *  (2026-09-15). Every stance is authored leaning one way — pout sulks left,
+   *  playful leans right — which is fine for one mood but not for a whole
+   *  conversation: measured against the real LLM emotion mix (pout 51% of
+   *  segments) the held stance averaged a permanent -1.5deg tilt and the user
+   *  reported "为什么总是往左". A person who sulks twice does not sulk to the
+   *  same side twice. Flips only on a CHANGE of mood, so a single sulk still
+   *  holds one direction (no wobbling mid-feeling) and the first mood of a
+   *  session keeps its authored side. */
+  private postureSign = 1
+  private postureEmotion: string | null = null
   private current: Record<string, number> = {}
   private eyeClose = 0
   private enhanced = true
@@ -91,6 +102,14 @@ export class AmbientPerformanceEngine {
 
   setActivity(activity: string): void {
     if (activity !== this.activity) this.lastSwitchAt = this.clockSeconds
+    // Flip the stance's lateral side on every new speaking episode. Flipping on
+    // the emotion edge alone was not enough: the LLM picks `pout` for ~half of
+    // all segments, so consecutive turns often carry the SAME mood and the
+    // stance stayed on one side for the whole conversation — which is exactly
+    // the reported "为什么总是往左". A new utterance is a new lean.
+    if (activity === 'speaking' && this.activity !== 'speaking') {
+      if (this.postureEmotion !== null) this.postureSign = -this.postureSign
+    }
     this.activity = activity
     this.speech.setSpeaking(activity === 'speaking')
   }
@@ -115,6 +134,8 @@ export class AmbientPerformanceEngine {
     this.current = {}
     this.clockSeconds = 0
     this.lastSwitchAt = -10
+    this.postureSign = 1
+    this.postureEmotion = null
     this.eyeClose = 0
     this.tailRootValue = 0
     this.tailRootVelocity = 0
@@ -168,7 +189,14 @@ export class AmbientPerformanceEngine {
     // phased scripts + living-hold oscillator + VAD-posture sum piled
     // same-sign channels into poses nobody designed (user report: 同方向
     // 耸肩+偏头).
-    const bias = input.enabled ? emotionPosture(input.emotion, this.style.preset) : undefined
+    const emotion = input.emotion ?? 'neutral'
+    if (input.enabled && this.postureEmotion !== null && this.postureEmotion !== emotion) {
+      this.postureSign = -this.postureSign
+    }
+    if (input.enabled) this.postureEmotion = emotion
+    const bias = input.enabled
+      ? mirrorStance(emotionPosture(emotion, this.style.preset), this.postureSign)
+      : undefined
     if (bias) target = addLogical(target, bias)
     target = filterChannels(target, input.blockedChannels)
     // Post-switch handoff: slow the release direction so the pose glides back
@@ -357,6 +385,12 @@ function logicalSpeechPose(
     'body.x': (sample.bodyX + sample.headX * 0.30) * gain,
     'body.y': (sample.bodyY + sample.headY * 0.15) * gain,
     'body.z': (sample.bodyZ + sample.headZ * 0.18) * gain,
+    // Ears and tail are the accessory channels (shirone's ears/tail ARE her
+    // hands — see the anatomy notes): the voice drives them directly so they
+    // keep answering between the scheduled beats.
+    'ear.left.forward': sample.earLeftForward,
+    'ear.right.forward': sample.earRightForward,
+    'tail.z': sample.tailZ,
   }
 }
 
@@ -367,6 +401,24 @@ function addLogical(
   const result = { ...base }
   for (const [key, value] of Object.entries(addition)) result[key] = (result[key] ?? 0) + value
   return result
+}
+
+/** Lateral axes of a stance, mirrored when sign is -1 (see postureSign).
+ *  Only the LEFT/RIGHT axes flip — head.x (turn), head.z (tilt) and body.x
+ *  (lean). Pitch axes (head.y/body.y) and the ear pair keep their authored
+ *  values: mirroring pitch would invent a different posture, and a mirrored
+ *  ear pair is the same gesture on the other side. */
+function mirrorStance(
+  stance: Readonly<Record<string, number>> | null | undefined,
+  sign: number,
+): Record<string, number> | undefined {
+  if (!stance) return undefined
+  if (sign >= 0) return { ...stance }
+  const mirrored: Record<string, number> = {}
+  for (const [key, value] of Object.entries(stance)) {
+    mirrored[key] = key === 'head.x' || key === 'head.z' || key === 'body.x' ? -value : value
+  }
+  return mirrored
 }
 
 export function approachPose(

@@ -6,6 +6,23 @@ import { BEHAVIOR_BEATS, emotionBeats, MIRROR_BEAT } from './performance-recipes
  *  start (2026-09-08 variety rewire A). Beyond it the hash rules alone. */
 const ROTATION_MEMORY_MS = 240_000
 
+/** Domain of `intensity*0.55 + energy*0.4` across real turns — median 0.475,
+ *  p25 0.408, p90 ~0.60, max 0.78 (210 segments measured 2026-09-15). The
+ *  remap below maps this observed domain onto the calibrated visible band. */
+const INPUT_LOW = 0.30
+const INPUT_HIGH = 0.80
+/** Calibrated visible band for a co-speech beat: at 0.62 a 13.5deg tilt plays
+ *  as 11.7deg, at 0.92 as 17.4deg, against the authored peak of 13.5deg. Both
+ *  limits are unchanged from the 2026-09-08 tuning — no new amplitude levels. */
+const VISIBLE_FLOOR = 0.62
+const VISIBLE_CEIL = 0.92
+/** A beat may sit this far below its OWN phrase peak. Relative rather than
+ *  absolute: the shipped absolute floor also swallowed the beat-order
+ *  multipliers (0.62*0.9*1.15 and 0.62*0.82*1.15 both land under it), so a
+ *  softer closing beat was arithmetically impossible — the 3rd beat sat pinned
+ *  at the floor on 98.1% of beats. */
+const BEAT_FLOOR_RATIO = 0.72
+
 export interface PerformanceDirectorOptions {
   audioWaitMs?: number
   repeatWindowMs?: number
@@ -207,7 +224,8 @@ export class PerformanceDirector {
       const accepted = this.suppressRepeatedGesture(scheduled.intent, timestamp)
       // A repeated LLM gesture may be removed, but speech must never become
       // visually silent: deterministic local choreography remains available.
-      due.push(withLocalSemanticChoreography(this.holdEmotion(accepted, timestamp), this.beatRotation, timestamp))
+      due.push(withLocalSemanticChoreography(
+        this.holdEmotion(accepted, timestamp), this.beatRotation, timestamp, this.emittedCueCount))
     }
     return due
   }
@@ -333,13 +351,22 @@ function withLocalSemanticChoreography(
   intent: CharacterIntent,
   rotation: Map<string, { start: number; at: number }>,
   timestamp: number,
+  ordinal = 0,
 ): CharacterIntent {
   if (!intent.behavior || ['idle', 'listen'].includes(intent.behavior)) return intent
   const emotion = (intent.emotion || 'neutral').toLowerCase()
   const behavior = intent.behavior.toLowerCase()
   const candidates = BEHAVIOR_BEATS[behavior] ?? emotionBeats(emotion) ?? emotionBeats('neutral') ?? []
-  const hash = [...(intent.turnId || emotion)]
+  const turnHash = [...(intent.turnId || emotion)]
     .reduce((value, character) => ((value * 31) + character.charCodeAt(0)) >>> 0, 7)
+  // 2026-09-15 (真人感 > 灵动): the hash was the turnId ALONE, so every segment of
+  // one turn picked the identical beat grid, the identical jitter and the
+  // identical onset wobble — a rhythmic motif replayed three times in a row,
+  // which is one of the ways animation reads as animation. Mixing the segment
+  // ordinal keeps the turn-level variety (rotation memory still applies) while
+  // letting each segment phrase differently, the way a person does not deliver
+  // three sentences on one metronome.
+  const hash = (turnHash ^ Math.imul(ordinal + 1, 0x9e3779b1)) >>> 0
   // A — cross-turn rotation memory: consecutive same behavior|emotion beats
   // must not reuse the last rotation start (the old pure turnId hash let
   // back-to-back turns replay the identical family order).
@@ -353,6 +380,10 @@ function withLocalSemanticChoreography(
   const ordered = candidates.map((_, index) => candidates[(index + start) % candidates.length])
   const durationMs = Math.round(clamp(intent.durationMs ?? 1_800, 600, 30_000))
   const beatCount = durationMs >= 5_500 ? 3 : durationMs >= 1_800 ? 2 : 1
+  // Beat-order shaping: onset softer, middle strongest, close softer. A single
+  // beat IS the accent, so it plays at the phrase peak — the old fixed 0.9 for
+  // index 0 meant a one-beat line could not reach its own nominal peak at all.
+  const beatOrders = beatCount === 1 ? [1] : beatCount === 2 ? [0.9, 1] : [0.9, 1, 0.82]
   // Jitter the beat positions off the fixed [0.06,0.42,0.72] grid with the
   // turn hash: real co-speech beats land on prosodic stress, not on a
   // metronome. The last beat of a long line keeps a wider floor (>0.62 of the
@@ -366,14 +397,20 @@ function withLocalSemanticChoreography(
   // 2026-09-08 calibration follow-up: the redesigned primitive peaks were
   // validated at FULL probe amplitude, but co-speech beats multiplied them
   // down to 0.34-0.76 — a 13.5deg tilt played as ~5deg (invisible at window
-  // size; 真机 turn 你喜欢吃什么 read as "no motion"). Floor the beat intensity
-  // at 0.62 so speech gestures keep ≥60% of the calibrated peaks. Expression
-  // and idle layers keep their own scales.
-  const baseIntensity = clamp(
+  // size; 真机 turn 你喜欢吃什么 read as "no motion"). Flooring the beat
+  // intensity fixed that, but clamping the input straight into [0.62, 0.92]
+  // pinned 89.5% of measured real outputs at the floor, so intensity became a
+  // no-op and every gesture came out the same size ("动作都是同一套").
+  // 2026-09-15: remap the observed input domain onto the SAME band instead of
+  // clamping it. Limits unchanged; the typical turn now reaches the peak the
+  // calibration validated rather than 84% of it, and level differences survive.
+  const desired = clamp(
     (intent.intensity ?? 0.5) * 0.55 + (intent.energy ?? 0.5) * 0.4,
-    0.62,
-    0.92,
+    0,
+    1,
   )
+  const phrasePeak = VISIBLE_FLOOR + (VISIBLE_CEIL - VISIBLE_FLOOR)
+    * clamp((desired - INPUT_LOW) / (INPUT_HIGH - INPUT_LOW), 0, 1)
   let sourceSteps = [...(intent.motionPlan?.steps ?? [])]
     .sort((left, right) => left.atMs - right.atMs)
     .slice(0, 3)
@@ -421,11 +458,11 @@ function withLocalSemanticChoreography(
       atMs,
       durationMs: Math.round(Math.min(2_200, Math.max(900, durationMs * 0.18), available)),
       primitive,
-      // The 0.62 floor applies to the FINAL per-beat value — the beat-order
-      // (0.9/1/0.82) and hash-jitter multipliers below must not re-attenuate
-      // a calibrated-visible gesture back into invisibility.
-      intensity: clamp(baseIntensity * (index === 0 ? 0.9 : index === 1 ? 1 : 0.82)
-        * (0.85 + (((hash >>> (index * 4)) & 7) / 7) * 0.3), 0.62, 0.92),
+      // The floor is relative to this phrase's peak, so the beat order and the
+      // hash jitter actually shape the rhythm instead of being clamped away.
+      intensity: clamp(phrasePeak * (beatOrders[index] ?? 0.82)
+        * (0.85 + (((hash >>> (index * 4)) & 7) / 7) * 0.3),
+      phrasePeak * BEAT_FLOOR_RATIO, VISIBLE_CEIL),
     }
   })
   return {
@@ -461,16 +498,32 @@ function alignIntentToDuration(intent: CharacterIntent, durationMs: number): Cha
   }
 }
 
+/**
+ * The line the voice actually performs, or null when the segment carries none.
+ *
+ * When a character speaks a different language than the reader, the audio
+ * follows `speech_text` while the subtitle follows `text`. Cue timing has to
+ * count the spoken characters — measuring against the subtitle's length would
+ * space every cue against a clip it does not belong to. Null is preserved
+ * (rather than folded into "") because callers distinguish "no text" from "an
+ * empty line", and that distinction predates this field.
+ */
+function performedText(segment: Record<string, unknown> | undefined): string | null {
+  const speech = typeof segment?.speech_text === 'string' ? segment.speech_text.trim() : ''
+  if (speech) return speech
+  return typeof segment?.text === 'string' ? segment.text : null
+}
+
 function segmentWeight(segment: Record<string, unknown> | undefined): number {
-  const text = typeof segment?.text === 'string' ? segment.text.trim() : ''
+  const text = performedText(segment) ?? ''
   return Math.max(1, Math.sqrt(Math.max(1, [...text].length)))
 }
 
 function estimateSegmentMs(segment: Record<string, unknown> | undefined): number {
   const explicit = typeof segment?.durationMs === 'number' ? segment.durationMs : NaN
   if (Number.isFinite(explicit)) return clamp(explicit, 300, 30_000)
-  const text = typeof segment?.text === 'string' ? [...segment.text].length : 8
-  return clamp(320 + text * 95, 500, 3_200)
+  const text = performedText(segment)
+  return clamp(320 + (text === null ? 8 : [...text].length) * 95, 500, 3_200)
 }
 
 function clamp(value: number, min: number, max: number): number {

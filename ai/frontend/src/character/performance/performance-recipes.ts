@@ -39,25 +39,34 @@ const CRYING_POSTURE = { 'head.y': -2.4, 'body.y': -1.8, 'head.z': 1.8 } as cons
  *   love family  — love leans in warmly, shy/embarrassed turn away and drop;
  *   angry/pout   — angry squares up leaning in, pout turns away sulking;
  *   calm/neutral — neutral has no stance, calm settles softly downward.
+ *
+ * EAR SCALE (2026-09-15): the ear channel's whole range is +/-1 (calibration
+ * doc :41-42), but these stances were authored at +/-2..5 — i.e. 2-5x past the
+ * stop. A pinned channel cannot express anything, and because beat accents are
+ * ADDED to the stance, the +0.19..0.30 ear accent of every head primitive was
+ * being swallowed whole by a saturated stance. Measured on the real app: the
+ * resolved ear value sat at exactly 4.0 on 8 of 11 gesture peaks during a
+ * 'happy' turn — a constant, not an accent. Stances are now <=0.55 so the beat
+ * accent has room to read.
  */
 const LIVELY_POSTURES: Readonly<Record<string, Posture>> = {
-  angry: { 'head.y': -2.4, 'body.y': 2.4, 'head.z': -1.2, 'ear.left.forward': -5, 'ear.right.forward': -5 },
+  angry: { 'head.y': -2.4, 'body.y': 2.4, 'head.z': -1.2, 'ear.left.forward': -0.24, 'ear.right.forward': -0.24 },
   calm: { 'head.y': -0.9, 'head.z': 0.5, 'body.y': 0.6 },
   cheerful: { 'body.y': 1.0, 'head.z': 1.2, 'head.y': 0.5 },
   cry: CRYING_POSTURE,
   crying: CRYING_POSTURE,
   embarrassed: { 'head.y': -2.6, 'head.x': -1.4, 'body.x': -1.2 },
-  happy: { 'head.z': 1.3, 'body.x': 0.9, 'head.y': 0.7, 'ear.left.forward': 4, 'ear.right.forward': 4 },
-  joyful: { 'head.z': 1.8, 'body.x': 1.3, 'head.y': 0.9, 'ear.left.forward': 5, 'ear.right.forward': 5 },
+  happy: { 'head.z': 1.3, 'body.x': 0.9, 'head.y': 0.7, 'ear.left.forward': 0.2, 'ear.right.forward': 0.2 },
+  joyful: { 'head.z': 1.8, 'body.x': 1.3, 'head.y': 0.9, 'ear.left.forward': 0.24, 'ear.right.forward': 0.24 },
   laughing: { 'head.z': 2.2, 'body.y': 1.4 },
   love: { 'head.z': 1.5, 'body.x': 1.3 },
-  playful: { 'head.z': 1.5, 'body.x': 1.0, 'head.y': 0.5, 'ear.left.forward': 5, 'ear.right.forward': 5 },
+  playful: { 'head.z': 1.5, 'body.x': 1.0, 'head.y': 0.5, 'ear.left.forward': 0.24, 'ear.right.forward': 0.24 },
   pout: { 'head.z': -3.0, 'head.y': 1.2, 'body.x': -2.0 },
   sad: { 'head.y': -2.6, 'body.y': -2.0, 'head.z': 1.6 },
-  shy: { 'head.y': -3.0, 'head.x': -1.6, 'body.x': -1.3, 'ear.left.forward': -2, 'ear.right.forward': -2 },
+  shy: { 'head.y': -3.0, 'head.x': -1.6, 'body.x': -1.3, 'ear.left.forward': -0.16, 'ear.right.forward': -0.16 },
   sleepy: { 'head.y': -1.7 },
   smile: { 'head.z': 1.0, 'head.y': 0.5 },
-  surprised: { 'head.y': 2.0, 'body.y': -1.3, 'ear.left.forward': 4, 'ear.right.forward': 4 },
+  surprised: { 'head.y': 2.0, 'body.y': -1.3, 'ear.left.forward': 0.2, 'ear.right.forward': 0.2 },
   confused: { 'head.z': 2.0, 'head.y': -0.5, 'body.x': -0.6 },
   worried: { 'head.y': -1.3, 'head.z': 1.4 },
 }
@@ -114,28 +123,6 @@ export const BEHAVIOR_BEATS: Readonly<Record<string, readonly MotionPrimitive[]>
   shrug: ['shrug', 'lean_back', 'tilt_left'],
 }
 
-/** Co-speech beats per emotion, keyed by the LLM's emotion label. */
-const EMOTION_BEATS: Readonly<Record<string, readonly MotionPrimitive[]>> = {
-  neutral: ['lean_forward', 'tilt_left', 'nod', 'sway', 'look_right'],
-  calm: ['breathe', 'tilt_right', 'lean_forward', 'sway', 'look_left'],
-  happy: ['lean_forward', 'tilt_right', 'nod', 'sway', 'look_left'],
-  // playful carries both tilt directions on purpose — subset sampling keeps
-  // ONE per plan (mirror rule), so different turns lean different ways.
-  playful: ['tilt_right', 'sway', 'nod', 'peek', 'tilt_left', 'lean_forward'],
-  love: ['lean_forward', 'tilt_left', 'breathe', 'look_right', 'nod'],
-  joyful: ['lean_forward', 'sway', 'nod', 'tilt_right', 'look_left'],
-  cheerful: ['nod', 'sway', 'lean_forward', 'tilt_left', 'look_right'],
-  surprised: ['lean_back', 'tilt_left', 'breathe', 'look_right'],
-  shy: ['tilt_left', 'lean_back', 'breathe', 'look_left', 'nod'],
-  embarrassed: ['tilt_right', 'lean_back', 'breathe', 'sway', 'look_right'],
-  sad: ['breathe', 'lean_back', 'tilt_left', 'look_left'],
-  cry: ['breathe', 'lean_back', 'tilt_left', 'look_right'],
-  worried: ['lean_forward', 'tilt_right', 'breathe', 'look_left'],
-  angry: ['lean_forward', 'nod', 'lean_back', 'tilt_left', 'breathe'],
-  pout: ['lean_back', 'tilt_right', 'breathe', 'look_left', 'sway'],
-  confused: ['tilt_left', 'look_right', 'breathe', 'lean_back'],
-}
-
 /**
  * Mirror twins share an axis — both in one plan would flip that axis
  * mid-segment (the 09-07 disagree/tilt lesson, see BEHAVIOR_BEATS above).
@@ -146,6 +133,62 @@ export const MIRROR_BEAT: Readonly<Record<string, string>> = {
   tilt_left: 'tilt_right', tilt_right: 'tilt_left',
   look_left: 'look_right', look_right: 'look_left',
   lean_forward: 'lean_back', lean_back: 'lean_forward',
+}
+
+/**
+ * Every emotion table carries BOTH twins of each LEFT/RIGHT pair
+ * (2026-09-15). Because the sampler already refuses to put both twins in one
+ * plan, carrying both only means different turns lean or glance different
+ * ways — exactly what `playful` was hand-authored to do, now applied
+ * everywhere.
+ *
+ * Why this matters: measured against the real LLM emotion mix, `pout` (51% of
+ * segments), `happy` (19%) and `calm` (12%) each carried exactly ONE lateral
+ * option — `look_left` for the gaze and `tilt_right`/`tilt_left` for the head —
+ * so 82% of speech could only ever glance one way. Aggregated, 58.4% of speech
+ * gestures leaned left; with the held stance on top (pout sulks at head.z -4.2
+ * native, 30% of the calibrated tilt range, for half of all speech) the user
+ * read the whole performance as "为什么总是往左".
+ *
+ * Only the lateral pairs are mirrored: `lean_forward`/`lean_back` is a PITCH
+ * pair, and folding it in would just dilute each table's vertical vocabulary.
+ */
+function withLateralMirrors(
+  beats: readonly MotionPrimitive[],
+): readonly MotionPrimitive[] {
+  const result = [...beats] as MotionPrimitive[]
+  for (const primitive of beats) {
+    // MIRROR_BEAT is typed as string->string (it is also read by the director's
+    // sampler); every value in it is a real primitive.
+    const twin = MIRROR_BEAT[primitive] as MotionPrimitive | undefined
+    if (!twin || twin.startsWith('lean_')) continue
+    if (!result.includes(twin)) result.push(twin)
+  }
+  return result
+}
+
+/** Co-speech beats per emotion, keyed by the LLM's emotion label. */
+const EMOTION_BEATS: Readonly<Record<string, readonly MotionPrimitive[]>> = {
+  neutral: withLateralMirrors(['lean_forward', 'tilt_left', 'nod', 'sway', 'look_right', 'shrug']),
+  calm: withLateralMirrors(['breathe', 'tilt_right', 'lean_forward', 'sway', 'look_left']),
+  happy: withLateralMirrors(['lean_forward', 'tilt_right', 'nod', 'sway', 'look_left']),
+  playful: withLateralMirrors(['tilt_right', 'sway', 'nod', 'peek', 'tilt_left', 'lean_forward']),
+  love: withLateralMirrors(['lean_forward', 'tilt_left', 'breathe', 'look_right', 'nod']),
+  joyful: withLateralMirrors(['lean_forward', 'sway', 'nod', 'tilt_right', 'look_left']),
+  cheerful: withLateralMirrors(['nod', 'sway', 'lean_forward', 'tilt_left', 'look_right']),
+  surprised: withLateralMirrors(['lean_back', 'tilt_left', 'breathe', 'look_right', 'shrug']),
+  shy: withLateralMirrors(['tilt_left', 'lean_back', 'breathe', 'look_left', 'nod']),
+  embarrassed: withLateralMirrors(['tilt_right', 'lean_back', 'breathe', 'sway', 'look_right']),
+  sad: withLateralMirrors(['breathe', 'lean_back', 'tilt_left', 'look_left']),
+  cry: withLateralMirrors(['breathe', 'lean_back', 'tilt_left', 'look_right']),
+  worried: withLateralMirrors(['lean_forward', 'tilt_right', 'breathe', 'look_left']),
+  angry: withLateralMirrors(['lean_forward', 'nod', 'lean_back', 'tilt_left', 'breathe']),
+  // 2026-09-15: `shrug` was referenced by no emotion table at all (only by
+  // BEHAVIOR_BEATS.shrug, and the LLM never emits that behavior) — an authored
+  // primitive sitting unreachable. pout is the production workhorse (~51% of
+  // measured segments), where a sulky "whatever" shrug actually reads.
+  pout: withLateralMirrors(['lean_back', 'tilt_right', 'breathe', 'look_left', 'sway', 'shrug']),
+  confused: withLateralMirrors(['tilt_left', 'look_right', 'breathe', 'lean_back']),
 }
 
 /** Sustained stance for an emotion in the given set, or null when it has none. */

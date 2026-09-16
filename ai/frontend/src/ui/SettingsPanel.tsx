@@ -1351,6 +1351,16 @@ function AnimationTab({ settings, onSettingChange, accessoryParts, accessoryStat
     finalMouth?: number
   }>({ requestId: '', phase: 'idle', message: '使用真实 AudioContext 验证播放、口型与中断闭嘴。' })
   const [models, setModels] = useState<string[]>([settings.live2dModel])
+  // Audition bench (2026-09-15). The quick-audition buttons simulate an LLM
+  // intent without a turn, which makes them the only way to light up one
+  // emotion/behavior chain at a time. Two things made them lie:
+  //   * intensity was hardcoded 0.85 while production's measured median is
+  //     0.50 — the bench was 17% more dynamic than the real thing;
+  //   * behavior was hardcoded 'react', which has no BEHAVIOR_BEATS family, so
+  //     the bench could never exercise a behavior-led chain (disagree/comfort/
+  //     greet/agree/nod — the only named behaviors the LLM actually emits).
+  const [auditionIntensity, setAuditionIntensity] = useState(0.5)
+  const [auditionBehavior, setAuditionBehavior] = useState('speak')
   useEffect(() => {
     void fetch('/api/models')
       .then(response => response.ok ? response.json() : Promise.reject(new Error('models unavailable')))
@@ -1524,6 +1534,32 @@ function AnimationTab({ settings, onSettingChange, accessoryParts, accessoryStat
 
       <div style={styles.sectionDivider} />
       <div style={styles.sectionLabel}>快速试演</div>
+      {/* Audition parameters: what the bench sends must match what production
+          sends, or the bench grades the wrong thing (see the state comment). */}
+      <div style={styles.auditionRow}>
+        <span style={styles.auditionLabel}>行为</span>
+        <select
+          value={auditionBehavior}
+          onChange={event => setAuditionBehavior(event.target.value)}
+          style={styles.auditionSelect}
+          aria-label="试演行为"
+        >
+          {['speak', 'disagree', 'comfort', 'greet', 'agree', 'nod', 'think', 'laugh', 'wave', 'tilt', 'shrug']
+            .map(behavior => <option key={behavior} value={behavior}>{behavior}</option>)}
+        </select>
+        <span style={styles.auditionLabel}>强度</span>
+        <input
+          type="range"
+          min={0.2}
+          max={0.9}
+          step={0.05}
+          value={auditionIntensity}
+          onChange={event => setAuditionIntensity(Number(event.target.value))}
+          style={styles.auditionRange}
+          aria-label="试演强度"
+        />
+        <span style={styles.auditionValue}>{auditionIntensity.toFixed(2)}</span>
+      </div>
       <div style={styles.buttonGrid}>
         {(() => {
           // One button per visually-distinct outcome: emotions resolving to the
@@ -1547,8 +1583,8 @@ function AnimationTab({ settings, onSettingChange, accessoryParts, accessoryStat
               style={styles.previewButton}
               onClick={() => eventBus.emit('character:intent', {
                 emotion,
-                behavior: 'react',
-                intensity: 0.85,
+                behavior: auditionBehavior,
+                intensity: auditionIntensity,
               })}
             >
               {emotion}
@@ -2211,6 +2247,22 @@ const styles: Record<string, React.CSSProperties> = {
   },
   settingInfo: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 },
   settingLabel: { fontSize: theme.fontSize.sm, fontWeight: theme.fontWeight.medium, color: theme.colors.text.primary, lineHeight: 1.25 },
+  // Audition bench row (see the AnimationTab state comment).
+  auditionRow: {
+    display: 'flex', alignItems: 'center', gap: theme.spacing.sm,
+    flexWrap: 'wrap', margin: '2px 0 8px',
+  },
+  auditionLabel: { fontSize: theme.fontSize.xs, color: theme.colors.text.muted },
+  auditionSelect: {
+    padding: '2px 6px', borderRadius: theme.radius.sm,
+    border: `1px solid ${theme.colors.border}`, backgroundColor: theme.colors.bg.surface,
+    color: theme.colors.text.primary, fontSize: theme.fontSize.xs, outline: 'none',
+  },
+  auditionRange: { flex: '1 1 96px', minWidth: 96, maxWidth: 200 },
+  auditionValue: {
+    fontSize: theme.fontSize.xs, color: theme.colors.text.primary,
+    minWidth: 30, fontVariantNumeric: 'tabular-nums',
+  },
   settingDesc: { fontSize: theme.fontSize.xs, color: theme.colors.text.muted, marginTop: 1, lineHeight: 1.35 },
   subSectionLabel: {
     fontSize: '0.7rem', fontWeight: 600, color: theme.colors.text.muted,

@@ -77,3 +77,50 @@ test('head re-posing is accent-gated: a flat level never re-poses, a rising onse
     `an accent onset must commit the head toward a new stance (moved only ${moved.toFixed(3)})`,
   )
 })
+
+function pearson(a: number[], b: number[]): number {
+  const n = Math.min(a.length, b.length)
+  const ma = a.slice(0, n).reduce((x, y) => x + y, 0) / n
+  const mb = b.slice(0, n).reduce((x, y) => x + y, 0) / n
+  let num = 0
+  let ea = 0
+  let eb = 0
+  for (let index = 0; index < n; index += 1) {
+    const da = a[index]! - ma
+    const db = b[index]! - mb
+    num += da * db
+    ea += da * da
+    eb += db * db
+  }
+  return ea > 1e-9 && eb > 1e-9 ? num / Math.sqrt(ea * eb) : 0
+}
+
+test('the visible parts move as one body, not as independent oscillators', () => {
+  // 2026-09-15: every axis used to draw its own independent random walk, so the
+  // head's own two axes measured 0.06 against each other and the tail 0.07
+  // against the head on the real app — four parts moving as four parts, which
+  // is what "不像一个整体" is. Each axis is now a fixed projection of ONE lateral
+  // impulse plus one vertical impulse, so the parts must co-vary.
+  const speech = new SpeechPerformanceController(20260915)
+  speech.configure({ speechAccentGain: 1.08 })
+  speech.setSpeaking(true)
+  const headX: number[] = []
+  const headZ: number[] = []
+  const tailZ: number[] = []
+  const earL: number[] = []
+  for (let frame = 0; frame < 2400; frame += 1) {
+    const level = 0.16 + Math.max(0, Math.sin(frame * 0.21)) * 0.28
+    const sample = speech.update(1 / 60, level)
+    if (frame < 600) continue                 // let the spring settle
+    headX.push(sample.headX)
+    headZ.push(sample.headZ)
+    tailZ.push(sample.tailZ)
+    earL.push(sample.earLeftForward)
+  }
+  const axes = pearson(headX, headZ)
+  const tail = pearson(headX, tailZ)
+  const ears = pearson(headZ, earL)
+  assert.ok(axes >= 0.5, `head turn and head tilt must co-vary, got r=${axes.toFixed(2)}`)
+  assert.ok(tail >= 0.2, `tail must answer the head's turn, got r=${tail.toFixed(2)}`)
+  assert.ok(ears >= 0.3, `ears must follow the head's tilt, got r=${ears.toFixed(2)}`)
+})
