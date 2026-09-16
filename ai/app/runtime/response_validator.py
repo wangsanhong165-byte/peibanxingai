@@ -98,6 +98,22 @@ class ResponseValidator:
                 "energy": self._clamp(raw.get("energy", 0.5)),
                 "intensity": self._clamp(raw.get("intensity", 0.5)),
             })
+            # The spoken line, when the voice speaks a different language than the
+            # reader (see app.runtime.speech_language). Sanitized exactly like the
+            # display text — a stage direction is never spoken in either language —
+            # and dropped when it carries nothing extra, so the field's presence in
+            # a trace means the model really did write a second language rather
+            # than echoing the display line back.
+            speech_raw = str(raw.get("speech_text", "")).strip()
+            item.pop("speech_text", None)
+            if speech_raw:
+                speech_text, _ = self._spoken_text(speech_raw)
+                if speech_text and speech_text != text:
+                    item["speech_text"] = speech_text
+            # Same defensive normalization as the interpreter's (that one is locked by a
+            # test): a model-authored plan gets its renderer primitives stripped rather
+            # than being trusted. Kept for the same reason — it is a sanitizer, not a
+            # consumer, so "nothing reads it" is not an argument against it.
             motion_plan = CharacterIntent._motion_plan(
                 raw.get("motionPlan", raw.get("motion_plan"))
             )
@@ -395,7 +411,15 @@ class ResponseValidator:
         spoken = re.sub(r"[！!]{2,}", "！", spoken)
         spoken = re.sub(r"[？?]{2,}", "？", spoken)
         spoken = re.sub(r"\s+([，。！？,.!?])", r"\1", spoken).strip()
-        if removed and not re.search(r"[A-Za-z0-9\u4e00-\u9fff]", spoken):
+        # Japanese kana and Korean hangul are neither ASCII nor CJK ideographs, so
+        # a line written in either used to count as "nothing left to say" and got
+        # replaced by this Chinese fallback — which the voice would then read out
+        # in the wrong language entirely. These are the same ranges the TTS engine
+        # uses to tell the languages apart (_infer_text_lang).
+        speakable = re.search(
+            r"[A-Za-z0-9\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]", spoken
+        )
+        if removed and not speakable:
             spoken = "这样可以吗？"
         return spoken, removed
 

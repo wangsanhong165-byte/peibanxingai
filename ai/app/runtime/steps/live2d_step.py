@@ -17,8 +17,12 @@ class Live2DStep(Step):
         # segment: a quiet closing sentence often has no motionPlan and used to
         # erase the expressive beat chosen from an earlier sentence.
         selected = ctx.output.performance
+        # `selected.motion_plan` is deliberately absent from this test: the plan's
+        # motion_plan is only ever writable through character_turn's setter, and
+        # CharacterIntent never parses it out of the LLM's segment, so it is always
+        # None and the check could never have been what made this true.
         has_selected_plan = bool(
-            selected.behavior or selected.motion_plan or selected.natural_vad
+            selected.behavior or selected.natural_vad
             or selected.context_tags or selected.duration_ms
         )
         if has_selected_plan:

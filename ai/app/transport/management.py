@@ -227,9 +227,6 @@ class ManagementHandler:
         if action == "switch_character":
             result = self._manager.switch_character(params.get("character_id", ""))
             return self._result_or_raise(result, "switch_failed")
-        if action == "reload_prompts":
-            self._manager.reload_prompts()
-            return {}
         if action == "set_proactive":
             enabled = bool(params.get("enabled", True))
             self._manager.set_proactive(enabled)

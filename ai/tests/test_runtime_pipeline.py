@@ -25,9 +25,23 @@ from app.interfaces.asr import ASRInterface, MockASR
 from app.interfaces.tts import TTSInterface, MockTTS
 from app.interfaces.memory import MemoryInterface, MockMemory
 from app.interfaces.tool import ToolInterface
+from app.providers.factory import ProviderFactory
 from app.providers.registry import provider_registry
 
-# Force ALL default providers to mocks BEFORE Runtime import
+# Discovery has to run BEFORE the mocks below, not after.
+#
+# discover() imports every provider package, and each package registers its own
+# "default" implementations as an import side effect — so registering the mocks
+# first (which is what this file used to do) left discovery free to overwrite them.
+# Measured 2026-09-16: with the old order this runtime resolved SQLiteMemory +
+# OpenAILLMProvider, so every test in the class started a real memory ticker and the
+# proactive tests made live LLM calls — the suite was silently network-dependent and
+# `test_recording_defers_queued_initiative_until_user_input_releases` failed on a 20s
+# provider timeout (it passed only when a sibling test had already burned that wait).
+# discover() is once-per-process, so registering afterwards wins for the whole run.
+ProviderFactory.discover()
+
+# Force ALL default providers to mocks
 provider_registry.register(LLMInterface, "default", MockLLM)
 provider_registry.register(ASRInterface, "default", MockASR)
 provider_registry.register(TTSInterface, "default", MockTTS)

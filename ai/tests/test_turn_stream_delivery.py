@@ -184,6 +184,74 @@ def test_pending_segments_get_a_self_calibrated_estimate():
     assert spoken[2]["durationMs"] == 400  # measured values are never overwritten
 
 
+class _SpeechTTS:
+    """Minimal TTSInterface: one clip per call, or a failure."""
+
+    def __init__(self, *, fail: bool = False):
+        self.fail = fail
+
+    async def synthesize(self, text, **kwargs) -> bytes:
+        if self.fail:
+            raise RuntimeError("tts down")
+        return b"RIFF-clip"
+
+    async def speak(self, text, voice="", **kwargs) -> str:
+        return "spoken"
+
+
+def _silent_turn(reply: str, spoken: list[str]) -> CharacterTurn:
+    turn = CharacterTurn(input=TurnInput(text="你好"))
+    turn.reply_text = reply
+    turn.segments = [
+        {"text": text, "emotion": "calm", "behavior": "speak"} for text in spoken
+    ]
+    return turn
+
+
+def _run_tts(turn: CharacterTurn, *, fail: bool = False, policy: str = "sync") -> list[str]:
+    from app.runtime.steps.tts_step import TTSStep
+
+    pushed: list[str] = []
+
+    async def sink(events):
+        pushed.extend(event.event_type for event in events)
+
+    async def scenario():
+        turn.stream = TurnStream(sink=sink, text_delivery=policy)
+        await TTSStep(_SpeechTTS(fail=fail)).run(turn)
+
+    asyncio.run(scenario())
+    return pushed
+
+
+def test_sync_delivery_publishes_the_text_with_the_first_clip():
+    turn = _silent_turn("在的。", ["在的。"])
+
+    pushed = _run_tts(turn)
+
+    # Subtitle with the voice: text, intent, then the clip itself.
+    assert pushed == ["assistant.text.chunk", "character.intent", "tts.started", "tts.audio"]
+
+
+def test_sync_delivery_still_shows_the_answer_when_tts_fails():
+    turn = _silent_turn("在的。", ["在的。"])
+
+    pushed = _run_tts(turn, fail=True)
+
+    assert pushed == ["assistant.text.chunk"]
+    assert any(warning.startswith("tts.failed:") for warning in turn.warnings)
+
+
+def test_sync_delivery_publishes_the_text_once_for_a_multi_clip_reply():
+    turn = _silent_turn("先这样。再那样。", ["先这样。", "再那样。"])
+
+    pushed = _run_tts(turn)
+
+    assert pushed.count("assistant.text.chunk") == 1
+    assert pushed[0] == "assistant.text.chunk"
+    assert pushed.count("tts.audio") == 2
+
+
 def test_spoken_turn_publishes_the_transcript_before_the_reply():
     """The user's bubble is built from asr.result, so it must arrive first."""
     from app.interfaces.asr import ASRInterface

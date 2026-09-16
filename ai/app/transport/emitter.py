@@ -77,14 +77,15 @@ class TransportEmitter:
     def _intent_segments(turn: CharacterTurn) -> list[dict]:
         """Project LLM segments to safe semantic fields for the avatar timeline.
 
-        Only segments with spoken text are emitted: the audio timeline
+        Only segments with display text are emitted: the audio timeline
         (audioSequence) is built from exactly those segments by TTSStep, and
         the frontend indexes this list by clip sequence. Keeping textless
-        segments here would shift every subsequent index one slot off.
+        segments here would shift every subsequent index one slot off — which is
+        also why the filter keys on `text` rather than the optional `speech_text`.
         """
         allowed = {
-            "text", "emotion", "behavior", "attention", "energy", "intensity",
-            "durationMs", "naturalVAD", "contextTags", "motionPlan", "leak",
+            "text", "speech_text", "emotion", "behavior", "attention", "energy",
+            "intensity", "durationMs", "naturalVAD", "contextTags", "leak",
         }
         result: list[dict] = []
         for raw in turn.segments:
@@ -96,7 +97,7 @@ class TransportEmitter:
                 raw,
                 allowed_emotions=turn.allowed_emotions,
             )
-            segment = {key: raw[key] for key in allowed if key in raw and key != "motionPlan"}
+            segment = {key: raw[key] for key in allowed if key in raw}
             segment["text"] = str(raw.get("text", ""))
             segment["emotion"] = intent.emotion
             segment["behavior"] = intent.behavior
@@ -116,11 +117,29 @@ class TransportEmitter:
                 segment["naturalVAD"] = intent.natural_vad
             else:
                 segment.pop("naturalVAD", None)
-            if intent.motion_plan is not None:
-                segment["motionPlan"] = intent.motion_plan
+            # No `motionPlan`: the LLM's plan is not parsed into the intent
+            # (character_intent) and the local director owns choreography, so this
+            # branch could only ever emit None. See turn_recorder for the same note.
             if segment:
                 result.append(segment)
         return result
+
+    @staticmethod
+    def _completed_segment(segment: dict) -> dict:
+        """One segment of the finished-reply event.
+
+        `speech_text` appears only when the character is bilingual, so a client
+        that never meets one keeps receiving byte-identical payloads.
+        """
+        payload = {
+            "text": str(segment.get("text", "")),
+            "emotion": str(segment.get("emotion", "neutral")),
+            "behavior": str(segment.get("behavior", "")),
+        }
+        speech = segment.get("speech_text")
+        if isinstance(speech, str) and speech:
+            payload["speech_text"] = speech
+        return payload
 
     def text_chunk_events(self, turn: CharacterTurn, text: str | None = None) -> list[DomainEvent]:
         """The reply text, publishable before the turn ends.
@@ -248,11 +267,7 @@ class TransportEmitter:
                 "text": turn.reply_text,
                 "reasoning": turn.reasoning or "",
                 "segments": [
-                    {
-                        "text": str(segment.get("text", "")),
-                        "emotion": str(segment.get("emotion", "neutral")),
-                        "behavior": str(segment.get("behavior", "")),
-                    }
+                    self._completed_segment(segment)
                     for segment in turn.segments
                 ],
             }),

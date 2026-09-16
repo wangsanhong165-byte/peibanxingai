@@ -65,14 +65,19 @@ class StreamedReplyTracker:
                 self._texts.append(text)
 
     async def publish(self) -> None:
-        """Push the provisional text once, if it is still trustworthy."""
+        """Push the provisional text once, if it is still trustworthy.
+
+        Only used by the eager delivery policy: under the default sync policy
+        TTSStep publishes the reply together with the first spoken clip, so the
+        answer is heard instead of read ahead of the voice.
+        """
         if self._published or not self._clean:
+            return
+        stream = getattr(self._turn, "stream", None)
+        if stream is None or not getattr(stream, "eager_text", False):
             return
         text = self.provisional_text
         if not text.strip():
-            return
-        stream = getattr(self._turn, "stream", None)
-        if stream is None:
             return
         self._published = True
         await stream.push_text(self._turn, text)

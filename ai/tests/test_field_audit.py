@@ -62,9 +62,20 @@ class TestCrossFieldAudit(unittest.TestCase):
         results = self._kinds(_fields(naturalVAD={"valence": 0.4, "arousal": 0.3, "dominance": 0.1}))
         self.assertFalse(results[("naturalVAD", "valence_sign_matches_emotion")])
 
-    def test_compound_emotion_without_leak_is_flagged(self) -> None:
-        results = self._kinds(_fields(emotion="pout>happy", leak=None))
-        self.assertFalse(results[("leak", "compound_should_split_into_leak")])
+    def test_a_compound_emotion_is_the_required_leak_encoding(self) -> None:
+        """A compound with no separate leak is correct; only double-encoding is not.
+
+        Until 2026-09-16 the auditor flagged a compound BOTH with and without a
+        separate leak, so no output could ever satisfy it. The protocol requires
+        口是心非 as "surface>truth" and the interpreter splits it
+        (response_interpreter.py:179-180), so the compound form is the correct one.
+        """
+        required = self._kinds(_fields(emotion="pout>happy", leak=None))
+        self.assertNotIn(("leak", "compound_should_split_into_leak"), required)
+        self.assertNotIn(("leak", "leak_with_compound_surface"), required)
+
+        doubled = self._kinds(_fields(emotion="pout>happy", leak="happy"))
+        self.assertFalse(doubled[("leak", "leak_with_compound_surface")])
 
     def test_empty_string_leak_is_flagged(self) -> None:
         """Found by eye in the 2026-09-13 tease transcript: `leak=""` vs `leak=None`."""

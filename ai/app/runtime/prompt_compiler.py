@@ -15,6 +15,7 @@ from app.runtime.context_budget import ContextBudget
 from app.runtime.presentation_capabilities import Live2DPresentationRegistry, get_presentation_registry
 from app.runtime.prompt_config import PromptConfigStore
 from app.runtime.prompt_overrides import PromptOverrideStore
+from app.runtime.speech_language import audio_split, reply_language
 from app.runtime.visual_attachments import VisualAttachmentStore
 from app.utils.temporal import time_anchor
 
@@ -31,14 +32,86 @@ class CompiledPrompt:
 # never drift from the tags the interpreter and frontend policy accept.
 _CONTEXT_TAG_LIST = ", ".join(CONTEXT_TAGS)
 
+# A character's设定 may carry a language token (jingyu's opens with
+# LANG_ZH_CN_ONLY). It is a SECOND language authority, and while a split is active
+# it contradicts the spoken-line exception — measured 2026-09-16 against the live
+# provider on jingyu's own card: with the token present the model emitted
+# `speech_text` on only 2 of 12 segments, so the voice read Chinese through an
+# English frontend and the reply came back as filler syllables. Which language the
+# voice speaks is not a personality trait, so the token is dropped whenever a split
+# is active and the language lock becomes the single authority.
+_LANGUAGE_TOKEN = re.compile(r"LANG_[A-Z_]+")
+
+# Spoken renderings of the example lines, keyed by the language the VOICE speaks,
+# injected beside the examples when a split is active. Two lessons are baked in
+# here, both measured:
+#   * Prose alone left `speech_text` off a third of segments (27/41). Adding the
+#     examples took it to 40/40 — the model anchors on example LITERALS far harder
+#     than on prose rules (see the evidence note under the examples).
+#   * The first version of this table was English-only and applied to EVERY split,
+#     so a Japanese voice was shown English examples while the lock demanded
+#     Japanese. The model followed the examples, and the engine — told "ja" for
+#     English text — dropped every word and produced no usable audio. The examples
+#     must be in the language the character is actually configured to speak.
+# A language with no entry here gets no examples: the prose rule still applies,
+# and a wrong-language example is worse than none.
+_EXAMPLE_SPEECH: dict[str, tuple[tuple[str, str], ...]] = {
+    "English": (
+        ("说、说一遍就够了啦，还故意再说一次……",
+         "Once is enough, you know. And you went and said it again..."),
+        ("……哼，不过你要是这么想听，再多夸几句也不是不可以哦。",
+         "...Hmph. But if you really want to hear it, a few more would not hurt, I suppose."),
+        ("今天 weather 不错，适合出门。", "Nice weather today. Good day to be out."),
+        ("哼，谁要谢谢你了。", "Hmph. Who said I wanted your thanks?"),
+        ("……不过，这次就勉强原谅你啦。", "...Fine. I will let it slide this time."),
+        ("好啦好啦，别生气了嘛，我陪你聊。",
+         "Alright, alright, do not be mad. I will stay and talk with you."),
+    ),
+    "Japanese": (
+        ("说、说一遍就够了啦，还故意再说一次……",
+         "一回言えば十分でしょ、わざわざもう一回言うなんて……"),
+        ("……哼，不过你要是这么想听，再多夸几句也不是不可以哦。",
+         "……ふん、でもそんなに聞きたいなら、もう少し褒めてあげてもいいけど。"),
+        ("今天 weather 不错，适合出门。",
+         "今日はいい天気だね、出かけるのにちょうどいい。"),
+        ("哼，谁要谢谢你了。", "ふん、誰がお礼なんて言うもんですか。"),
+        ("……不过，这次就勉强原谅你啦。", "……でも、今回だけは許してあげる。"),
+        ("好啦好啦，别生气了嘛，我陪你聊。",
+         "もう、怒らないでよ。話し相手になってあげるから。"),
+    ),
+    # Coverage matters as much as wording: a spoken language with no entry gets no
+    # examples at all, and that is measurably weaker than examples in the right
+    # language (8/12 vs 12/12 segments carrying the field, same 6 inputs). The four
+    # languages a Chinese-subtitle character can be paired with are en / ja / ko /
+    # yue, so all four are covered here.
+    "Korean": (
+        ("说、说一遍就够了啦，还故意再说一次……",
+         "한 번 말하면 충분한데, 일부러 또 말하는 거야……"),
+        ("……哼，不过你要是这么想听，再多夸几句也不是不可以哦。",
+         "……흥, 그래도 그렇게 듣고 싶다면 몇 마디 더 칭찬해 줘도 나쁘지 않아."),
+        ("今天 weather 不错，适合出门。", "오늘 날씨 좋네, 나가기 딱 좋아."),
+        ("哼，谁要谢谢你了。", "흥, 누가 고맙다고 할 줄 알았어?"),
+        ("……不过，这次就勉强原谅你啦。", "……그래도 이번만은 봐줄게."),
+        ("好啦好啦，别生气了嘛，我陪你聊。",
+         "알았어 알았어, 화내지 마. 내가 얘기 상대해 줄게."),
+    ),
+    "Cantonese Chinese": (
+        ("说、说一遍就够了啦，还故意再说一次……",
+         "講一次就夠啦，仲特登再講多次……"),
+        ("……哼，不过你要是这么想听，再多夸几句也不是不可以哦。",
+         "……哼，不过你真系咁想听，再赞多几句都唔系唔得嘅。"),
+        ("今天 weather 不错，适合出门。", "今日天气唔错，啱晒出街。"),
+        ("哼，谁要谢谢你了。", "哼，边个要你多谢啊。"),
+        ("……不过，这次就勉强原谅你啦。", "……不过，今次就勉强原谅你啦。"),
+        ("好啦好啦，别生气了嘛，我陪你聊。",
+         "好啦好啦，唔好嬲啦，我陪你倾偈。"),
+    ),
+}
+
 
 def _reply_language(card: object) -> str:
-    if not isinstance(card, dict):
-        return "en"
-    tts = card.get("tts", {})
-    if not isinstance(tts, dict):
-        tts = {}
-    return str(card.get("reply_language") or tts.get("prompt_lang") or "en")
+    """The character's reply language. Canonical rule lives in speech_language."""
+    return reply_language(card)
 
 
 class PromptCompiler:
@@ -130,16 +203,60 @@ class PromptCompiler:
         native_map = {"en": "English", "ja": "Japanese", "zh": "Chinese", "ko": "Korean", "yue": "Cantonese Chinese"}
         native_override = {"en": "你只能用 English 输出", "ja": "日本語のみで出力してください", "zh": "请用中文输出", "ko": "한국어로만 출력하세요", "yue": "请只用粤语输出"}
         language = native_map.get(prompt_lang, "English")
-        append_system(
-            "language",
-            f"LANGUAGE LOCK: Your native language is {language}. Even if the user writes in another language, you MUST reply in {language} ONLY. "
-            f"{native_override.get(prompt_lang, f'You must output {language} only.')} This rule is NON-NEGOTIABLE — do not mirror the user's language.",
-        )
+        # A voice whose weights and reference were trained on another language
+        # gets its own text (see app.runtime.speech_language). Only then does the
+        # model have to write two languages, so only then is it told to — a
+        # character whose voice already matches keeps the single-text protocol.
+        split = audio_split(card)
+        speech_language_name = native_map.get(split[1], split[1]) if split else ""
+        if split:
+            # Two co-equal requirements, not a rule plus an exception. The old
+            # wording announced "reply in Chinese ONLY ... NON-NEGOTIABLE" and then
+            # appended the spoken-line exception, and the exception lost: measured
+            # 2026-09-16 on jingyu's own card, `speech_text` appeared on only 8/40
+            # segments (20%). Naming the consequence is what makes omission read as
+            # a failure instead of as the safe choice.
+            language_block = (
+                f"LANGUAGE — this reply is written in TWO languages and BOTH are required:\n"
+                f"  • \"text\" is what the reader sees: {language}. Every field except "
+                f"\"speech_text\" is also {language}.\n"
+                f"  • \"speech_text\" is what the voice says out loud: {speech_language_name}. "
+                f"The voice cannot speak {language}, so a segment whose \"speech_text\" is "
+                f"missing or empty is UNREADABLE — treat it as a missing required field, "
+                f"not as an optional extra.\n"
+                f"Say the same thing in both, each written naturally rather than "
+                f"word-for-word. Do not mirror the language the user writes in."
+            )
+        else:
+            language_block = (
+                f"LANGUAGE LOCK: Your native language is {language}. Even if the user writes in another language, you MUST reply in {language} ONLY. "
+                f"{native_override.get(prompt_lang, f'You must output {language} only.')} This rule is NON-NEGOTIABLE — do not mirror the user's language."
+            )
+        # The language block must stay FIRST: tests/test_prompt_cache_layout.py locks
+        # `sources[0] == "language"`, and a stable first block is what the provider's
+        # prefix cache relies on. Authority over a character's own language line is
+        # therefore asserted where the output contract is written instead — rule 1 of
+        # the protocol, which is emitted after the persona.
+        append_system("language", language_block)
 
         if character is not None:
             persona = getattr(character, "persona", None)
-            if persona is not None and persona.prompt_context:
-                append_system("persona", persona.prompt_context)
+            # One relationship tier is rendered, picked by the live affinity stage.
+            # `ContextAssembler.relationship_stage` is the same source the
+            # character_state line below prints, so the two can never disagree.
+            persona_context = (
+                persona.prompt_context_for(
+                    ContextAssembler.relationship_stage(character)
+                )
+                if persona is not None
+                else ""
+            )
+            if persona_context:
+                append_system(
+                    "persona",
+                    _LANGUAGE_TOKEN.sub("", persona_context) if split
+                    else persona_context,
+                )
             try:
                 addition = self._prompt_store.get(character_id) if character_id else ""
             except ValueError:
@@ -155,20 +272,37 @@ class PromptCompiler:
             getattr(ctx, "allowed_emotions", presentation.allowed_emotions)
             or tuple(sorted(EMOTIONS))
         )
-        behaviors = ", ".join(sorted(BEHAVIORS - {"idle"}))
-        append_system("output_protocol", self._output_protocol(language, allowed_emotions, behaviors))
-        # Clock anchors are the only volatile system blocks (minute resolution),
-        # and providers cache an unchanged prefix: with the first anchor at
-        # message #2 every tick invalidated the ~1.9k tokens behind it
-        # (measured against the live provider: cached 2303 -> 0 across one
-        # minute, versus 2176 when the static blocks come first). Both anchors
-        # are therefore emitted here, together, still ahead of memory; the
-        # 2026-09-07 salience fix is preserved by keeping the later one closest
-        # to the generation point. One clock value is reused so a minute
-        # boundary crossed during assembly cannot emit two different times.
-        anchor = time_anchor()
-        append_system("temporal", anchor)
-        append_system("temporal_focus", anchor)
+        # The avatar's own behaviour list, not the global vocabulary: the protocol
+        # used to advertise `listen`, which shirone cannot perform, and the model
+        # picked it on 4/40 measured segments. Falls back to the full set only when
+        # the model config declares nothing.
+        behaviors = ", ".join(sorted(
+            presentation.allowed_behaviors or (BEHAVIORS - {"idle"})
+        ))
+        append_system(
+            "output_protocol",
+            self._output_protocol(
+                language, allowed_emotions, behaviors, speech_language_name
+            ),
+        )
+        # The clock is the only volatile system block (minute resolution), and
+        # providers cache an unchanged prefix: with the anchor at message #2 every
+        # tick invalidated the ~1.9k tokens behind it (measured against the live
+        # provider: cached 2303 -> 0 across one minute, versus 2176 when the static
+        # blocks come first). It is therefore emitted here, ahead of memory.
+        #
+        # ONE anchor, not two. A second identical block used to be emitted as
+        # `temporal_focus` under the 2026-09-07 "salience" rationale, but the two
+        # were byte-identical and ADJACENT, so there was no positional difference
+        # for salience to act on — and nothing else referenced the source id (it
+        # was not even in prompt_config's editable list, so no character could
+        # tune it). Ablated 2026-09-16 with the real compiler on jingyu's card,
+        # 8 clock-dependent inputs x 2 arms interleaved, same provider
+        # (.tmp/temporal-focus-ablation/): both arms grounded every clock fact
+        # correctly (hour, weekday, date, "hours left today"), so the duplicate
+        # bought ~55 input tokens per turn and nothing measurable. The removal
+        # moves the surviving anchor one message earlier, nothing else.
+        append_system("temporal", time_anchor())
 
         # User-pinned fixed memory: injected ahead of compiled/rolling memory
         # so manually pinned content always reaches the LLM when not disabled
@@ -266,15 +400,35 @@ class PromptCompiler:
         return messages, sources
 
     @staticmethod
-    def _output_protocol(language: str, emotions: str, behaviors: str) -> str:
-        return (
+    def _output_protocol(
+        language: str, emotions: str, behaviors: str, speech_language: str = ""
+    ) -> str:
+        text = (
             "\n[Output Instructions]\n"
             "1. LANGUAGE: every JSON field value MUST be written in " + language + ".\n"
             "2. Keep the spoken response short: 1-2 sentences or one brief paragraph.\n"
             "3. Format — return ONLY valid JSON, English keys, exactly this shape:\n"
-            "{\"segments\":[{\"text\":\"...\",\"emotion\":\"pout>happy\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.5,\"intensity\":0.5,\"contextTags\":[]}],\"tool_calls\":[],\"final_reply\":\"...\"}\n"
+            "{\"segments\":[{\"text\":\"...\",\"emotion\":\"pout>happy\",\"behavior\":\"speak\",\"energy\":0.5,\"intensity\":0.5,\"contextTags\":[]}],\"tool_calls\":[],\"final_reply\":\"...\"}\n"
             "4. SEGMENTS: split the reply when the emotion actually shifts mid-reply — each segment is one emotional beat, spoken in order. Use 1 segment for a single steady mood; use 2-3 ONLY when the feeling genuinely turns (e.g. reluctant then softening, upset then reassured). Never split a flat reply into copies of the same mood; never merge a real mood turn into one segment.\n"
-            "5. Never output Param*, Cubism IDs, keyframes, animation files, expression files, motion names, motion plans, naturalVAD, or implementation details — visible performance is derived locally from emotion, behavior, and energy; choreography is not your job.\n"
+            # Rule 5 (the forbidden-output list) was removed on 2026-09-16, after an
+            # ablation rather than on the earlier — and wrong — reasoning that "no code
+            # consumes this list". The rule acts on the MODEL, so the deciding metric is
+            # the rate at which forbidden fields are emitted (.tmp/qiong-verify/rule5_ablation.py):
+            # 12 inputs x 2 arms, interleaved, protocol identical apart from this rule.
+            # Result: 0/24 segments carried motionPlan / naturalVAD / out-of-contract keys
+            # in BOTH arms — with the shape in rule 3 alone holding the line.
+            #
+            # What that does and does not settle. The suppression is real: turn_traces by
+            # protocol era went 110/167 segments carrying a model-authored motionPlan
+            # before 2026-09-05 to 2/300 after. The ablation shows the shape, not this
+            # rule, is what provides it. n=24 is enough to exclude a return to the old
+            # 66% (that would have shown ~16/24) but NOT enough to resolve a residual
+            # rate of ~1% — so do not read the zeros as proof that nothing ever slipped
+            # through. The residual risk is bounded and cheap: stray keys hit the emitter
+            # and trace allowlists and are dropped, costing a few output tokens.
+            #
+            # Numbering keeps its gap deliberately: this text refers to "rule 4" and to
+            # rule 9 by number, so renumbering would silently point them at wrong lines.
             f"6. Every final segment MUST set an \"emotion\" from: {emotions}. FIRST decide: is this 口是心非 (words contradict her true feeling — tsundere denial, forced indifference, hiding delight)? If YES, \"emotion\" MUST be the compound \"surface>truth\" — e.g. a flustered denial after praise is \"pout>happy\", NOT plain neutral. If sincere, \"emotion\" is the emotion alone. Then judge what the moment MEANS to the character:\n"
             "   - Default is neutral for ordinary statements, answers, narrations, and mild small talk — but NEVER default to neutral when there is a surface/true split or a genuine mood, and never copy the previous expression or choose by a habitual catchphrase. Emotion follows the moment: if the content genuinely feels happy, say happy; feel free to be expressive — this is a lively character, not a flat one.\n"
             "   - happy is for ordinary joy from a clear positive event or a joke landing; joyful for unmistakable high joy, celebration, or delighted excitement (do NOT downgrade real celebration to happy — joyful is the special-eye celebration face); playful only when actively teasing or joking right now (it has its own distinctive eye look — use it when you truly tease, not as a synonym for happy); shy only for explicit embarrassment or romantic bashfulness (including bashfulness after being praised).\n"
@@ -295,13 +449,77 @@ class PromptCompiler:
             # were NOT touched stayed flat (intensity 62%->65%, attention 16/16->17/17
             # "user"), so the effect is attributable to these numbers.
             # The model anchors on example LITERALS far harder than on prose rules —
-            # `attention` appears 7 times in this protocol, all inside examples, and was
-            # "user" on 500/500 production turns. KEEP THESE VALUES DISTINCT, and if you
-            # change one, change it here in the examples rather than adding another rule.
+            # `attention` used to appear 7 times here, all inside examples, and measured
+            # "user" on 466/466 production segments (2026-09-15) while never carrying a
+            # rule of its own. It was removed from the protocol on 2026-09-16: a field
+            # with one observable value cost output tokens on every turn.
+            # character_intent still defaults it to "user" for the gaze target the
+            # frontend reads, so nothing downstream changed.
+            # KEEP THESE VALUES DISTINCT, and if you change one, change it here in the
+            # examples rather than adding another rule.
             # A test locks the "not all identical" property (tests/test_personality_vocabulary.py).
             "10. Examples (format and emotion-splitting only — never copy their content):\n"
-            "    口是心非 leak 示范（surface>truth 复合情绪，矛盾时必用）: {\"segments\":[{\"text\":\"说、说一遍就够了啦，还故意再说一次……\",\"emotion\":\"pout>happy\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.7,\"intensity\":0.65},{\"text\":\"……哼，不过你要是这么想听，再多夸几句也不是不可以哦。\",\"emotion\":\"happy\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.35,\"intensity\":0.25}],\"tool_calls\":[],\"final_reply\":\"说、说一遍就够了啦，还故意再说一次……哼，不过你要是这么想听，再多夸几句也不是不可以哦。\"}\n"
-            "    Single steady mood: {\"segments\":[{\"text\":\"今天 weather 不错，适合出门。\",\"emotion\":\"neutral\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.4,\"intensity\":0.45}],\"tool_calls\":[],\"final_reply\":\"今天 weather 不错，适合出门。\"}\n"
-            "    Genuine mood turn across segments: {\"segments\":[{\"text\":\"哼，谁要谢谢你了。\",\"emotion\":\"pout\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.65,\"intensity\":0.7},{\"text\":\"……不过，这次就勉强原谅你啦。\",\"emotion\":\"happy\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.5,\"intensity\":0.35}],\"tool_calls\":[],\"final_reply\":\"哼，谁要谢谢你了。不过，这次就勉强原谅你啦。\"}\n"
-            "    Negated emotion (comfort, not anger): {\"segments\":[{\"text\":\"好啦好啦，别生气了嘛，我陪你聊。\",\"emotion\":\"calm\",\"behavior\":\"speak\",\"attention\":\"user\",\"energy\":0.35,\"intensity\":0.6}],\"tool_calls\":[],\"final_reply\":\"好啦好啦，别生气了嘛，我陪你聊。\"}\n"
+            "    口是心非 leak 示范（surface>truth 复合情绪，矛盾时必用）: {\"segments\":[{\"text\":\"说、说一遍就够了啦，还故意再说一次……\",\"emotion\":\"pout>happy\",\"behavior\":\"speak\",\"energy\":0.7,\"intensity\":0.65},{\"text\":\"……哼，不过你要是这么想听，再多夸几句也不是不可以哦。\",\"emotion\":\"happy\",\"behavior\":\"speak\",\"energy\":0.35,\"intensity\":0.25}],\"tool_calls\":[],\"final_reply\":\"说、说一遍就够了啦，还故意再说一次……哼，不过你要是这么想听，再多夸几句也不是不可以哦。\"}\n"
+            "    Single steady mood: {\"segments\":[{\"text\":\"今天 weather 不错，适合出门。\",\"emotion\":\"neutral\",\"behavior\":\"speak\",\"energy\":0.4,\"intensity\":0.45}],\"tool_calls\":[],\"final_reply\":\"今天 weather 不错，适合出门。\"}\n"
+            "    Genuine mood turn across segments: {\"segments\":[{\"text\":\"哼，谁要谢谢你了。\",\"emotion\":\"pout\",\"behavior\":\"speak\",\"energy\":0.65,\"intensity\":0.7},{\"text\":\"……不过，这次就勉强原谅你啦。\",\"emotion\":\"happy\",\"behavior\":\"speak\",\"energy\":0.5,\"intensity\":0.35}],\"tool_calls\":[],\"final_reply\":\"哼，谁要谢谢你了。不过，这次就勉强原谅你啦。\"}\n"
+            # ONE example carries a contextTag, and it is a whitelisted one. The other
+            # four omit the key entirely, which is the normal case. Measured over 287
+            # real turns (493 segments): 87 tag occurrences the policy can act on, and
+            # 98 occurrences across 73 invented values it cannot — the model spends
+            # tokens on tags nothing reads. Prose already says "omit the field entirely
+            # when none apply" and it does not work (the note at :429 records an earlier
+            # failed attempt); examples are the lever that measurably moves this model,
+            # as speech_text went 66% -> 100% when the form was shown rather than
+            # described. A tag is shown here, and omission is shown four times over.
+            "    Negated emotion (comfort, not anger): {\"segments\":[{\"text\":\"好啦好啦，别生气了嘛，我陪你聊。\",\"emotion\":\"calm\",\"behavior\":\"speak\",\"energy\":0.35,\"intensity\":0.6,\"contextTags\":[\"reassuring\"]}],\"tool_calls\":[],\"final_reply\":\"好啦好啦，别生气了嘛，我陪你聊。\"}\n"
         )
+        if not speech_language:
+            return text
+        # The examples above are deliberately left single-language. Measured
+        # 2026-09-16 over 8 varied lines (16 segments) with the live provider:
+        # the shape below plus this rule alone put the field on 16/16 segments,
+        # and the Japanese came out idiomatic rather than word-for-word. Writing
+        # a second language into every example would buy little compliance for a
+        # cost paid on every turn of a bilingual character.
+        text = text.replace(
+            '{"segments":[{"text":"...",',
+            '{"segments":[{"text":"...","speech_text":"...",',
+            1,
+        )
+        # Show the bilingual form in the examples themselves, in the language this
+        # character is configured to speak. Prose alone left the field off a third of
+        # segments; the examples are the strongest anchor this protocol has (see the
+        # evidence note under them), which is exactly why they must not teach the
+        # wrong language — an English example under a Japanese lock made the model
+        # write English for a Japanese voice, and the engine then dropped every word.
+        for chinese, spoken in _EXAMPLE_SPEECH.get(speech_language, ()):
+            text = text.replace(
+                f'"text":"{chinese}"',
+                f'"text":"{chinese}","speech_text":"{spoken}"',
+                1,
+            )
+        # Rule 1 is where the language authority is asserted, and this block is read
+        # AFTER the persona — the language LOCK cannot be positioned here (an earlier
+        # block is simply overridden by the character's own设定, and the first-slot
+        # contract is locked by tests/test_prompt_cache_layout.py). A character that
+        # ships `LANG_ZH_CN_ONLY` in its persona would otherwise out-argue the
+        # voice's language and the reply would come back mono-lingual.
+        text = text.replace(
+            f"1. LANGUAGE: every JSON field value MUST be written in {language}.\n",
+            f"1. LANGUAGE: \"text\", and every field except \"speech_text\", is written in "
+            f"{language}. \"speech_text\" is written in {speech_language} — the voice cannot "
+            f"speak {language}, so a segment with an empty \"speech_text\" is unreadable. Both "
+            f"are required on every segment. This outranks any language rule stated anywhere "
+            f"else in these instructions, including the character's own设定 — which language "
+            f"the voice speaks is a property of the voice, not a personality trait.\n",
+            1,
+        )
+        rule = (
+            f"\n10. BILINGUAL VOICE: the TTS engine speaks \"speech_text\" aloud with a "
+            f"{speech_language} voice while the reader sees \"text\". Both must say the "
+            f"same thing, but write natural spoken {speech_language}, not a "
+            f"word-for-word translation of the other, and keep the two about the same "
+            f"length. Never leave it empty and never repeat the {language} text there."
+            f"\n11. Examples"
+        )
+        return text.replace("\n10. Examples", rule, 1)

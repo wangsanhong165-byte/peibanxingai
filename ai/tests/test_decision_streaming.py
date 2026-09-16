@@ -47,14 +47,14 @@ class StreamingLLM:
         }
 
 
-def _record(turn: CharacterTurn) -> list[tuple[str, str]]:
+def _record(turn: CharacterTurn, *, policy: str = "eager") -> list[tuple[str, str]]:
     pushed: list[tuple[str, str]] = []
 
     async def sink(events):
         for event in events:
             pushed.append((event.event_type, str(getattr(event.payload, "text", ""))))
 
-    turn.stream = TurnStream(sink=sink)
+    turn.stream = TurnStream(sink=sink, text_delivery=policy)
     return pushed
 
 
@@ -66,7 +66,7 @@ def test_streamed_first_call_publishes_the_text_without_calling_generate():
         )
     )
     turn = CharacterTurn(input=TurnInput(text="你好"))
-    pushed = _record(turn)
+    pushed = _record(turn)  # eager: published the moment the model finishes
 
     asyncio.run(DecisionStep(llm).run(turn))
 
@@ -75,6 +75,24 @@ def test_streamed_first_call_publishes_the_text_without_calling_generate():
     assert pushed[0] == ("assistant.text.chunk", "第一段。")
     assert turn.reply_text == "第一段。"
     assert len(turn.segments) == 1
+
+
+def test_sync_policy_holds_the_text_until_the_voice_exists():
+    """Default delivery: DecisionStep must not publish the reply on its own."""
+    llm = StreamingLLM(
+        _envelope(
+            [{"text": "在的。", "emotion": "calm", "behavior": "speak"}],
+            "在的。",
+        )
+    )
+    turn = CharacterTurn(input=TurnInput(text="你好"))
+    pushed = _record(turn, policy="sync")
+
+    asyncio.run(DecisionStep(llm).run(turn))
+
+    assert pushed == [], "sync delivery is TTSStep's job"
+    assert turn.reply_text == "在的。"  # the answer itself is unchanged
+    assert turn.stream.text_sent is False
 
 
 def test_streamed_text_matches_the_validated_reply_for_multiple_segments():

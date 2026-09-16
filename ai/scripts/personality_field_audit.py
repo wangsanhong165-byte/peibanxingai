@@ -110,12 +110,16 @@ def audit_turn(fields: dict, *, capabilities: dict, polarity: str | None = None,
                                     f"但发出 valence {float(emitted):+.2f}",
                                     {"emotion": emotion, "emitted": emitted, "canon": canon}))
 
-    # 4. leak vs compound emotion
+    # 4. leak vs compound emotion.
+    #
+    # A compound with NO separate leak is the REQUIRED form, not a defect: the
+    # protocol requires 口是心非 to be written as "surface>truth", and the
+    # interpreter splits it into emotion + leak (response_interpreter.py:179-180 —
+    # verified 2026-09-16: `pout>happy` becomes emotion='pout', leak='happy').
+    # This used to flag that form as well as its opposite, so a compound was
+    # reported either way and the auditor could not be satisfied. What IS a defect
+    # is the model encoding it twice — compound AND a separate leak.
     compound = ">" in emotion
-    if compound and not leak:
-        out.append(FieldFinding("leak", "compound_should_split_into_leak", False,
-                                f"emotion={emotion} 是复合但 leak 为空（解释器应拆成 surface+leak）",
-                                {"emotion": emotion}))
     if leak and compound:
         out.append(FieldFinding("leak", "leak_with_compound_surface", False,
                                 f"emotion={emotion} 仍带 leak={leak}（应已拆开）",

@@ -388,10 +388,10 @@ class DecisionStep(Step):
         # point (TTS, performance, persistence) is delivery, not thinking.
         ctx.mark("text_ready")
         stream = getattr(ctx, "stream", None)
-        if stream is not None:
-            # Publish the finished text now: the client should read the answer
-            # while the voice is still being synthesized, not after the whole
-            # pipeline (including persistence) has completed.
+        if stream is not None and getattr(stream, "eager_text", False):
+            # Eager delivery: show the answer while the voice is still being
+            # synthesized. Under the default sync policy TTSStep publishes the
+            # text together with the first spoken clip instead.
             await stream.push_text(ctx)
 
         # Add turns to conversation

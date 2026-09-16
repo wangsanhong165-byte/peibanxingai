@@ -303,6 +303,11 @@ class TurnRecorder:
                 "segments": [
                     {
                         "text": _safe_text(item.get("text"), 300),
+                        # The line handed to the voice when it speaks a different
+                        # language than the reader. Recorded so a model that keeps
+                        # omitting it is visible in the data rather than surfacing
+                        # only as "the voice sounds Chinese today".
+                        "speech_text": _safe_text(item.get("speech_text"), 300) or None,
                         "emotion": _safe_text(item.get("emotion"), 40),
                         "behavior": _safe_text(item.get("behavior"), 40),
                         "attention": _safe_text(item.get("attention"), 40),
@@ -327,6 +332,15 @@ class TurnRecorder:
                             for tag in item.get("contextTags", [])[:8]
                             if isinstance(tag, str)
                         ] if isinstance(item.get("contextTags"), list) else [],
+                        # What the MODEL emitted, verbatim from its segment — NOT the
+                        # plan the app ran. The app's own plan is `performance.motionPlan`
+                        # above, which `CharacterIntent` never fills from the LLM, so it is
+                        # always null. This key was removed on 2026-09-16 as "misleading"
+                        # and restored the same day: it is the only place a model-authored
+                        # plan is observable, which is exactly how the rule-5 suppression
+                        # (110/167 segments before 2026-09-05 vs 2/300 after) was measured.
+                        # A diagnostic is not dead weight because nothing downstream reads
+                        # it — the third time that yardstick was applied to the wrong thing.
                         "motionPlan": item.get("motionPlan")
                         if isinstance(item.get("motionPlan"), dict) else None,
                     }

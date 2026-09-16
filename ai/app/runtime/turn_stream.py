@@ -19,10 +19,20 @@ not be forwarded stays flagged as unsent so the final emit still carries it.
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 logger = logging.getLogger("turn_stream")
+
+TEXT_DELIVERY_ENV = "SOULLINK_TEXT_DELIVERY"
+
+
+def _configured_text_delivery() -> str:
+    """Delivery policy for the reply text: ``sync`` (default) or ``eager``."""
+    configured = os.environ.get(TEXT_DELIVERY_ENV, "").strip().lower()
+    return "eager" if configured == "eager" else "sync"
+
 
 EventSink = Callable[[list[Any]], Awaitable[None]]
 
@@ -38,6 +48,15 @@ class TurnStream:
     asr_sent: bool = False
     audio_sequences: set[int] = field(default_factory=set)
     failures: int = 0
+    # "sync" (default): the subtitle appears together with the first spoken
+    # clip, so the answer is heard rather than read ahead of the voice.
+    # "eager": the text is published the moment the model finishes writing it,
+    # which is faster to read but spoils the reveal.
+    text_delivery: str = field(default_factory=lambda: _configured_text_delivery())
+
+    @property
+    def eager_text(self) -> bool:
+        return self.text_delivery == "eager"
 
     @property
     def enabled(self) -> bool:

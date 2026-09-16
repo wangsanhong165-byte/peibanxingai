@@ -152,6 +152,13 @@ class ResponseInterpreter:
             }
             if len(cleaned) != len(raw):
                 warnings.append("renderer_details_removed")
+            # NOTE: this normalization is a DEFENSIVE SANITIZER, not a data path, and it
+            # was briefly removed on 2026-09-16 on the reasoning that "nothing reads the
+            # result" — the same wrong yardstick that was tried on the protocol's
+            # forbidden-output list and on `final_reply`. Its job is to keep renderer
+            # primitives (Param*, Cubism IDs) out of the segment if a model emits a
+            # plan anyway; that it currently has no consumer is the point, not a defect.
+            # tests/test_decision_components_v3.py locks it.
             if "motionPlan" in cleaned or "motion_plan" in cleaned:
                 key = "motionPlan" if "motionPlan" in cleaned else "motion_plan"
                 normalized = normalize_motion_plan(cleaned.get(key))

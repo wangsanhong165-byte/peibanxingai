@@ -57,15 +57,23 @@ def test_static_blocks_all_precede_the_first_clock(tmp_path):
     assert before <= STATIC_SOURCES, f"volatile block inside the cached prefix: {before}"
 
 
-def test_both_clock_anchors_carry_one_value(tmp_path):
+def test_the_clock_is_emitted_once_and_carries_the_current_time(tmp_path):
+    """One clock block. The duplicate `temporal_focus` was ablated away 2026-09-16.
+
+    It was byte-identical to `temporal` and adjacent to it, so the 2026-09-07
+    "keep the later copy near the generation point" rationale had no positional
+    difference to work with, and no character could tune it (it is not in
+    prompt_config's editable source list). Measured with the real compiler on
+    jingyu's card, 8 clock-dependent inputs x 2 arms interleaved, same provider:
+    both arms grounded every clock fact correctly, so the second copy only cost
+    ~55 input tokens per turn. See prompt_compiler._assemble for the full note.
+    """
     compiled = _compile(tmp_path)
 
     temporal = _content(compiled, "temporal")
-    focus = _content(compiled, "temporal_focus")
-
     assert len(temporal) == 1
-    assert focus == temporal
     assert temporal[0] == time_anchor()
+    assert _content(compiled, "temporal_focus") == []
 
 
 def test_clock_still_precedes_memory(tmp_path):
@@ -80,10 +88,8 @@ def test_reordering_does_not_drop_any_source(tmp_path):
     compiled = _compile(tmp_path)
     sources = _sources(compiled)
 
-    # The salience fix (2026-09-07) needs both anchors present, and the
-    # per-character overrides are keyed by source id, so nothing may vanish.
+    # The per-character overrides are keyed by source id, so no source may vanish.
     assert sources.count("temporal") == 1
-    assert sources.count("temporal_focus") == 1
     assert sources[0] == "language"
     assert sources[-1] == "user_input"
 

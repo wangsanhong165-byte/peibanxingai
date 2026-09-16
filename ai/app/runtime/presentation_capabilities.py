@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.runtime.character_intent import EMOTIONS
+from app.runtime.character_intent import BEHAVIORS, EMOTIONS
 
 
 logger = logging.getLogger("runtime.presentation")
@@ -23,6 +23,12 @@ class PresentationCapabilities:
 
     model: str
     allowed_emotions: tuple[str, ...]
+    # Behaviours this avatar can actually perform. The protocol used to advertise
+    # the global BEHAVIORS set, which includes `listen` — a value shirone does not
+    # offer. The model picked it (measured 4/40 segments) and every one was flagged
+    # by the field audit. Same shape as allowed_emotions, for the same reason:
+    # advertising a capability the renderer lacks produces values nothing can use.
+    allowed_behaviors: tuple[str, ...] = ()
 
 
 class Live2DPresentationRegistry:
@@ -129,9 +135,17 @@ class Live2DPresentationRegistry:
                 emotion = str(value).strip().lower()
                 if emotion in EMOTIONS and emotion not in ordered:
                     ordered.append(emotion)
+        configured_behaviors = model_config.get("behaviors", [])
+        behaviors: list[str] = []
+        if isinstance(configured_behaviors, list):
+            for value in configured_behaviors:
+                behavior = str(value).strip().lower()
+                if behavior in BEHAVIORS and behavior != "idle" and behavior not in behaviors:
+                    behaviors.append(behavior)
         return PresentationCapabilities(
             model=model,
             allowed_emotions=tuple(ordered),
+            allowed_behaviors=tuple(behaviors),
         )
 
 

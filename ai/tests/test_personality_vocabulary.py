@@ -29,7 +29,7 @@ import tempfile
 import unittest
 
 from app.interfaces.llm import LLMResponse
-from app.runtime.character_intent import CONTEXT_TAGS, EMOTIONS, SYSTEM_CONTEXT_TAGS
+from app.runtime.character_intent import ATTENTIONS, CONTEXT_TAGS, EMOTIONS, SYSTEM_CONTEXT_TAGS
 from app.runtime.character_turn import CharacterTurn, TurnInput
 from app.runtime.prompt_compiler import PromptCompiler
 from app.runtime.response_interpreter import ResponseInterpreter
@@ -388,17 +388,18 @@ class TestExampleValuesAreTheRealAnchor(unittest.TestCase):
             f"at most one example may sit on 0.5 (it was the pinning magnet): {values}",
         )
 
-    def test_examples_still_pin_attention(self) -> None:
-        """CHARACTERIZATION of an unaddressed pin, not an endorsement.
+    def test_attention_is_no_longer_asked_for(self) -> None:
+        """`attention` left the protocol on 2026-09-16.
 
-        `attention` has NO rule in the protocol and every example says `"user"`;
-        measured 500/500 production turns were `user`. Loosening it needs its own
-        single-variable A/B plus a decision about what attention should mean, so
-        it is recorded here rather than changed.
+        It carried no rule of its own, appeared only inside the example literals,
+        and measured `user` on 466/466 production segments — a control field with
+        one observable value, paid for in output tokens on every single turn.
+        The backend still defaults it to `user` for the gaze target the frontend
+        reads, so what is worth locking now is the absence itself: if the field
+        reappears in the protocol, something started asking for it again.
         """
-        attentions = re.findall(r'"attention":"([^"]*)"', self._examples())
-        self.assertTrue(attentions)
-        self.assertEqual(set(attentions), {"user"})
+        self.assertEqual(re.findall(r'"attention"', self._examples()), [])
+        self.assertIn("user", ATTENTIONS)
 
 
 class TestPersonalityReportAggregation(unittest.TestCase):

@@ -1203,13 +1203,6 @@ class RuntimeManager:
             except Exception as exc:
                 logger.warning("[Switch] Failed to persist default character: %s", exc)
 
-            # Reload prompts
-            try:
-                from app.prompts.loader import reload_cache as _reload_cache
-                _reload_cache()
-            except Exception:
-                pass
-
             logger.info("[Switch] Character switched to: %s", char_name)
 
             return {
@@ -1220,15 +1213,6 @@ class RuntimeManager:
         except Exception as e:
             logger.error("[Switch] Error: %s", e)
             return {"error": str(e)}
-
-    def reload_prompts(self) -> None:
-        """Reload prompt templates from disk."""
-        try:
-            from app.prompts.loader import reload_cache as _reload_cache
-            _reload_cache()
-            logger.info("[Prompts] Cache cleared")
-        except Exception as e:
-            logger.warning("[Prompts] Reload failed: %s", e)
 
     # ── Proactive system ─────────────────────────────────────────────
 
