@@ -431,19 +431,6 @@ class MemoryStore:
     def _init_db(self):
         conn = self._get_conn()
         conn.executescript("""
-            CREATE TABLE IF NOT EXISTS facts (
-                id         INTEGER PRIMARY KEY AUTOINCREMENT,
-                fact       TEXT NOT NULL,
-                tags       TEXT NOT NULL DEFAULT '[]',
-                time       TEXT,
-                source     TEXT DEFAULT '',
-                importance REAL DEFAULT 0.5,
-                character_id TEXT DEFAULT '',
-                created_at TEXT NOT NULL
-            );
-            CREATE INDEX IF NOT EXISTS idx_facts_time ON facts(time);
-            CREATE INDEX IF NOT EXISTS idx_facts_importance ON facts(importance);
-
             CREATE TABLE IF NOT EXISTS logs (
                 id         INTEGER PRIMARY KEY AUTOINCREMENT,
                 role       TEXT NOT NULL,
@@ -526,24 +513,12 @@ class MemoryStore:
                 created_at TEXT NOT NULL
             );
 
-            CREATE VIRTUAL TABLE IF NOT EXISTS facts_fts USING fts5(
-                fact, tags,
-                content=facts, content_rowid=id,
-                tokenize='trigram'
-            );
             CREATE VIRTUAL TABLE IF NOT EXISTS logs_fts USING fts5(
                 content,
                 content=logs, content_rowid=id,
                 tokenize='trigram'
             );
         """)
-        fact_columns = {
-            row["name"] for row in conn.execute("PRAGMA table_info(facts)").fetchall()
-        }
-        if "character_id" not in fact_columns:
-            conn.execute(
-                "ALTER TABLE facts ADD COLUMN character_id TEXT DEFAULT ''"
-            )
         log_columns = {
             row["name"] for row in conn.execute("PRAGMA table_info(logs)").fetchall()
         }
@@ -601,7 +576,6 @@ class MemoryStore:
         # search works (unicode61 treats a whole CJK run as one token).
         fts_migrated = False
         for fts_name, content_name, fts_cols in (
-            ("facts_fts", "facts", "fact, tags"),
             ("logs_fts", "logs", "content"),
         ):
             row = conn.execute(
@@ -617,16 +591,6 @@ class MemoryStore:
                 )
                 fts_migrated = True
         conn.executescript("""
-            CREATE TRIGGER IF NOT EXISTS facts_ai AFTER INSERT ON facts BEGIN
-                INSERT INTO facts_fts(rowid, fact, tags) VALUES (new.id, new.fact, new.tags);
-            END;
-            CREATE TRIGGER IF NOT EXISTS facts_ad AFTER DELETE ON facts BEGIN
-                INSERT INTO facts_fts(facts_fts, rowid, fact, tags) VALUES ('delete', old.id, old.fact, old.tags);
-            END;
-            CREATE TRIGGER IF NOT EXISTS facts_au AFTER UPDATE ON facts BEGIN
-                INSERT INTO facts_fts(facts_fts, rowid, fact, tags) VALUES ('delete', old.id, old.fact, old.tags);
-                INSERT INTO facts_fts(rowid, fact, tags) VALUES (new.id, new.fact, new.tags);
-            END;
             CREATE TRIGGER IF NOT EXISTS logs_ai AFTER INSERT ON logs BEGIN
                 INSERT INTO logs_fts(rowid, content) VALUES (new.id, new.content);
             END;
@@ -635,11 +599,88 @@ class MemoryStore:
             END;
         """)
         if fts_migrated:
-            # Re-populate the new trigram index from the content tables.
+            # Re-populate the new trigram index from the content table.
             conn.executescript("""
-                INSERT INTO facts_fts(facts_fts) VALUES('rebuild');
                 INSERT INTO logs_fts(logs_fts) VALUES('rebuild');
             """)
+        conn.commit()
+        self._retire_legacy_facts(conn)
+
+    def _retire_legacy_facts(self, conn) -> None:
+        """Drop the pre-V3 `facts` table once its rows are provably migrated.
+
+        `facts` was written by `add_fact`, which lost its last caller in V3, so
+        nothing could add to it any more; `backfill_legacy_facts` copied it into
+        `memories` at startup and was idempotent by stable_key (measured
+        2026-09-16: 13/14 rows already present, the 14th rejected by
+        normalize_candidate as question-shaped — the migration had nothing left
+        to do). Its FTS index was rebuilt on every `rebuild_index` for a table
+        nothing queried.
+
+        The precondition is checked, not assumed: if any row is NOT already
+        represented in `memories`, the table is kept and a warning names it, so a
+        database that still needs the migration cannot lose data here.
+        """
+        has_facts = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='facts'"
+        ).fetchone()
+        if not has_facts:
+            return
+        rows = [dict(r) for r in conn.execute("SELECT * FROM facts")]
+        if not rows:
+            pass
+        else:
+            from app.memory.lifecycle import normalize_candidate
+
+            unmigrated = []
+            for row in rows:
+                candidate = normalize_candidate({
+                    "fact": row.get("fact", ""),
+                    "importance": row.get("importance", 0.65),
+                    "confidence": 0.7,
+                })
+                if candidate is None:
+                    continue  # not storable by design (question-shaped etc.)
+                hit = conn.execute(
+                    "SELECT 1 FROM memories WHERE character_id = ? AND stable_key = ? LIMIT 1",
+                    (row.get("character_id", ""), candidate["stable_key"]),
+                ).fetchone()
+                if not hit:
+                    unmigrated.append(row.get("id"))
+            if unmigrated:
+                logger.warning(
+                    "Legacy facts table kept: %d row(s) not yet in memories (%s). "
+                    "Startup backfill is gone, so migrate them before dropping.",
+                    len(unmigrated), unmigrated[:10],
+                )
+                return
+        # Rows are all represented: keep a copy off-database, then retire the table.
+        try:
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            # Beside the database being migrated, not in the repo: a test store or a
+            # redirected MEMORY_DB_PATH must not scatter backups into the checkout.
+            backup = Path(self._db_path).with_name(
+                f"{Path(self._db_path).name}.facts-retired-{stamp}.json"
+            )
+            backup.write_text(
+                json.dumps(rows, ensure_ascii=False, indent=2, default=str), "utf-8"
+            )
+            logger.info(
+                "Retired legacy facts table (%d rows, all already in memories); "
+                "backup at %s", len(rows), backup,
+            )
+        except Exception:
+            logger.exception("Legacy facts backup failed — keeping the table")
+            return
+        conn.executescript("""
+            DROP TRIGGER IF EXISTS facts_ai;
+            DROP TRIGGER IF EXISTS facts_ad;
+            DROP TRIGGER IF EXISTS facts_au;
+            DROP TABLE IF EXISTS facts_fts;
+            DROP TABLE IF EXISTS facts;
+            DROP INDEX IF EXISTS idx_facts_time;
+            DROP INDEX IF EXISTS idx_facts_importance;
+        """)
         conn.commit()
 
     def _compute_embedding(
@@ -1435,11 +1476,11 @@ class MemoryStore:
         """
         character_id = str(character_id or "").strip()
         if not character_id:
-            return {"facts": 0, "memories": 0, "logs": 0}
+            return {"memories": 0, "logs": 0}
         conn = self._get_conn()
         counts: dict[str, int] = {}
         with conn:
-            for table in ("facts", "logs", "usage_events"):
+            for table in ("logs", "usage_events"):
                 counts[table] = int(conn.execute(
                     f"SELECT COUNT(*) FROM {table} WHERE character_id = ''"
                 ).fetchone()[0])
@@ -1527,40 +1568,6 @@ class MemoryStore:
             conn.execute("DELETE FROM initiative_topic_usage WHERE character_id = ''")
         return counts
 
-    def backfill_legacy_facts(self, character_id: str = "") -> int:
-        """Copy legacy facts without resurrecting edited or forgotten memories."""
-        from app.memory.lifecycle import normalize_candidate
-
-        before = len(self.list_memories(
-            character_id=character_id, active_only=False, limit=100000
-        ))
-        conn = self._get_conn()
-        for fact in self.get_all_facts(character_id=character_id):
-            candidate = normalize_candidate({
-                "fact": fact["fact"],
-                "importance": fact["importance"],
-                "confidence": 0.7,
-            })
-            if candidate is None:
-                continue
-
-            # The legacy fact can remain after the lifecycle memory was edited
-            # or forgotten. Stable key is the migration identity, so startup
-            # must not recreate that memory from the old table.
-            existing = conn.execute(
-                "SELECT id FROM memories WHERE character_id = ? AND stable_key = ? LIMIT 1",
-                (fact.get("character_id", ""), candidate["stable_key"]),
-            ).fetchone()
-            if existing:
-                continue
-            self.upsert_memory(
-                character_id=fact.get("character_id", ""), **candidate
-            )
-        after = len(self.list_memories(
-            character_id=character_id, active_only=False, limit=100000
-        ))
-        return max(0, after - before)
-
     def delete_character_data(self, character_id: str) -> dict[str, int]:
         """Delete all database rows owned by one character."""
         character_id = str(character_id or "").strip()
@@ -1569,7 +1576,7 @@ class MemoryStore:
         conn = self._get_conn()
         counts: dict[str, int] = {}
         tables = (
-            "facts", "logs", "turn_commits", "memories", "character_states",
+            "logs", "turn_commits", "memories", "character_states",
             "initiative_topic_usage", "usage_events",
         )
         with conn:
@@ -1924,159 +1931,13 @@ class MemoryStore:
                 results.append(dict(r))
         return results[:limit]
 
-    # ── facts ──────────────────────────────────────────────────────────
-
-    def add_fact(
-        self,
-        content: str,
-        tags: Optional[list[str]] = None,
-        importance: float = 0.5,
-        source: str = "",
-        time: Optional[str] = None,
-        character_id: str = "",
-    ) -> bool:
-        if not content or len(content.strip()) < 3:
-            return False
-        tags = tags or []
-        now = datetime.now(timezone.utc).isoformat()
-        conn = self._get_conn()
-        existing = self._find_overlapping(content, tags, character_id=character_id)
-        if existing:
-            return False
-        conn.execute(
-            "INSERT INTO facts(fact, tags, time, source, importance, character_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (content.strip(), json.dumps(tags, ensure_ascii=False), time, source,
-             importance, character_id, now),
-        )
-        conn.commit()
-        return True
-
-    def _find_overlapping(
-        self, content: str, tags: list[str], *, character_id: str = ""
-    ) -> bool:
-        conn = self._get_conn()
-        normalized = re.sub(r"\s+", "", content).lower()
-        if character_id:
-            rows = conn.execute(
-                "SELECT fact FROM facts WHERE character_id = ?", (character_id,)
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT fact FROM facts WHERE character_id = ''"
-            ).fetchall()
-        return any(re.sub(r"\s+", "", row["fact"]).lower() == normalized for row in rows)
-
-    def search_facts(
-        self,
-        query: str = "",
-        tags: Optional[list[str]] = None,
-        k: int = 5,
-        character_id: str = "",
-    ) -> list[dict]:
-        results = []
-        seen_ids = set()
-        conn = self._get_conn()
-
-        # Strategy 1: tag matching
-        if tags:
-            placeholders = ",".join(f"@t{i}" for i in range(len(tags)))
-            params = {f"t{i}": t for i, t in enumerate(tags)}
-            params["limit"] = _FTS_LIMIT
-            scope = " AND f.character_id = @character_id" if character_id else ""
-            if character_id:
-                params["character_id"] = character_id
-            rows = conn.execute(
-                f"SELECT f.*, COUNT(DISTINCT je.value) as match_count "
-                f"FROM facts f, json_each(f.tags) je "
-                f"WHERE je.value IN ({placeholders})" + scope + " "
-                f"GROUP BY f.id ORDER BY match_count DESC, f.importance DESC LIMIT @limit",
-                params,
-            ).fetchall()
-            for r in rows:
-                seen_ids.add(r["id"])
-                results.append(self._row_to_fact(r))
-
-        # Strategy 2: FTS5 fallback
-        if len(results) < 3 and query:
-            fts_query = _build_fts_query(query)
-            if fts_query:
-                try:
-                    scope = " AND f.character_id = ?" if character_id else ""
-                    rows = conn.execute(
-                        "SELECT f.* FROM facts_fts fts JOIN facts f ON fts.rowid = f.id "
-                        "WHERE facts_fts MATCH ?" + scope + " ORDER BY rank LIMIT ?",
-                        ((fts_query, character_id, _FTS_LIMIT) if character_id
-                         else (fts_query, _FTS_LIMIT)),
-                    ).fetchall()
-                    for r in rows:
-                        if r["id"] in seen_ids:
-                            continue
-                        seen_ids.add(r["id"])
-                        results.append(self._row_to_fact(r))
-                except sqlite3.OperationalError:
-                    pass
-
-        # Strategy 3: LIKE fallback
-        if len(results) < 3 and query:
-            scope = " AND character_id = ?" if character_id else ""
-            rows = conn.execute(
-                "SELECT * FROM facts WHERE fact LIKE ?" + scope
-                + " ORDER BY importance DESC LIMIT ?",
-                ((f"%{query}%", character_id, _FTS_LIMIT) if character_id
-                 else (f"%{query}%", _FTS_LIMIT)),
-            ).fetchall()
-            for r in rows:
-                if r["id"] in seen_ids:
-                    continue
-                results.append(self._row_to_fact(r))
-
-        return results[:k]
-
-    def get_all_facts(self, character_id: str = "") -> list[dict]:
-        conn = self._get_conn()
-        if character_id:
-            rows = conn.execute(
-                "SELECT * FROM facts WHERE character_id = ? "
-                "ORDER BY importance DESC, created_at DESC", (character_id,)
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                "SELECT * FROM facts ORDER BY importance DESC, created_at DESC"
-            ).fetchall()
-        return [self._row_to_fact(r) for r in rows]
-
-    @property
-    def fact_count(self) -> int:
-        conn = self._get_conn()
-        return conn.execute("SELECT COUNT(*) as c FROM facts").fetchone()["c"]
-
-    def _row_to_fact(self, r) -> dict:
-        tags_raw = r["tags"]
-        if isinstance(tags_raw, str):
-            try:
-                tags = json.loads(tags_raw)
-            except (json.JSONDecodeError, TypeError):
-                tags = []
-        else:
-            tags = tags_raw or []
-        return {
-            "id": r["id"],
-            "fact": r["fact"],
-            "tags": tags,
-            "time": r["time"] if r["time"] else None,
-            "source": r["source"] if r["source"] else "",
-            "importance": float(r["importance"]) if r["importance"] else 0.5,
-            "created_at": r["created_at"] if r["created_at"] else "",
-            "character_id": r["character_id"] if "character_id" in r.keys() else "",
-        }
-
-    def rebuild_index(self):
+    def rebuild_index(self) -> int:
+        """Rebuild the log FTS index; returns the number of log rows indexed."""
         conn = self._get_conn()
         conn.executescript("""
-            INSERT INTO facts_fts(facts_fts) VALUES ('rebuild');
             INSERT INTO logs_fts(logs_fts) VALUES ('rebuild');
         """)
-        return self.fact_count
+        return conn.execute("SELECT COUNT(*) FROM logs").fetchone()[0]
 
     def logs_before(
         self, cutoff: str, limit: int = 40, character_id: str = ""
@@ -2110,20 +1971,6 @@ class MemoryStore:
             )
         else:
             cur = conn.execute("DELETE FROM logs WHERE created_at < ?", (cutoff,))
-        deleted = cur.rowcount
-        conn.commit()
-        return deleted
-
-    def delete_facts_before(self, cutoff: str, character_id: str = "") -> int:
-        """Delete facts older than cutoff (ISO datetime string). Returns count."""
-        conn = self._get_conn()
-        if character_id:
-            cur = conn.execute(
-                "DELETE FROM facts WHERE created_at < ? AND character_id = ?",
-                (cutoff, character_id),
-            )
-        else:
-            cur = conn.execute("DELETE FROM facts WHERE created_at < ?", (cutoff,))
         deleted = cur.rowcount
         conn.commit()
         return deleted

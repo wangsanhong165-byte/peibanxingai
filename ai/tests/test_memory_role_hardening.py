@@ -58,13 +58,6 @@ def test_claim_legacy_scope_merges_duplicate_memory_without_unique_error(tmp_pat
     assert rows[0]["confidence"] == 0.95
 
 
-def test_legacy_fact_dedup_is_character_scoped(tmp_path):
-    store = MemoryStore(base_dir=tmp_path)
-    assert store.add_fact("same fact", character_id="alpha") is True
-    assert store.add_fact("same fact", character_id="beta") is True
-    assert store.add_fact("same fact", character_id="alpha") is False
-
-
 def test_extractor_writes_only_canonical_memories(tmp_path):
     store = MemoryStore(base_dir=tmp_path)
     stored = extract_facts(
@@ -72,7 +65,6 @@ def test_extractor_writes_only_canonical_memories(tmp_path):
         character_id="monika", store=store,
     )
     assert stored == ["user likes coffee"]
-    assert store.fact_count == 0
     assert store.list_memories(character_id="monika")[0]["content"] == "user likes coffee"
 
 

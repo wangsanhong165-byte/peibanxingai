@@ -107,13 +107,30 @@ class ContextAssembler:
                 return label
         return "陌生"
 
-    def assemble_character_state(self, character, memories=None) -> str:
+    @staticmethod
+    def relationship_stage(character) -> str:
+        """The character's current affinity stage ("初识"…"挚友").
+
+        Single source for the label: the character_state line and the persona's
+        relationship tier both need it, and a drift between the two would show the
+        model two different relationship depths in the same prompt.
+        """
+        if character is None:
+            return ""
         relationship = character.relationship.to_dict()
         affinity = relationship.get("affinity", {}).get("default", 0.5)
         interactions = int(
             relationship.get("interaction_count", {}).get("default", 0) or 0
         )
-        stage = self._affinity_stage(affinity, interactions)
+        return ContextAssembler._affinity_stage(affinity, interactions)
+
+    def assemble_character_state(self, character, memories=None) -> str:
+        relationship = character.relationship.to_dict()
+        stage = self.relationship_stage(character)
+        affinity = relationship.get("affinity", {}).get("default", 0.5)
+        interactions = int(
+            relationship.get("interaction_count", {}).get("default", 0) or 0
+        )
         goals = [g.description for g in character.goals.top(3)]
         if memories:
             liked, disliked = self._preferences_from_memories(memories)

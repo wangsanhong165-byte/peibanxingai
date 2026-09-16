@@ -127,16 +127,12 @@ class SQLiteMemory(MemoryInterface):
         if character_registry is not None:
             cid = getattr(character_registry, "active_id", None)
             all_ids = character_registry.list_ids()
-            if self._store is not None:
-                # Claim the empty-scope legacy pool once for the active
-                # character, but backfill legacy facts for EVERY character -
-                # otherwise non-active characters' facts stay permanently
-                # invisible now that retrieve no longer reads the facts table.
-                for char_id in all_ids:
-                    if char_id:
-                        self._store.backfill_legacy_facts(character_id=char_id)
-                if cid:
-                    self._store.claim_legacy_scope(cid)
+            if self._store is not None and cid:
+                # Claim the empty-scope legacy pool once for the active character.
+                # (The legacy `facts` backfill that used to run here is gone: the
+                # table is retired by MemoryStore._retire_legacy_facts once every
+                # row is verified present in `memories`.)
+                self._store.claim_legacy_scope(cid)
             if cid:
                 set_active_char(cid)
                 self.activate_character(cid)
@@ -380,7 +376,6 @@ class SQLiteMemory(MemoryInterface):
             # never blocks on a 20s extraction timeout.
             await asyncio.to_thread(self._extract_before_delete, before)
             total += self._store.delete_logs_before(before)
-            total += self._store.delete_facts_before(before)
             return total
         except Exception:
             return 0

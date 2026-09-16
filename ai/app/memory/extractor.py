@@ -45,6 +45,82 @@ _NEXT_SECTION_MARKERS = ("[现状]", "[已聊透]")
 _OPEN_LOOP_PREDICATE = "pending_topic"
 _EMPTY_PENDING_MARKERS = ("（无）", "(无)", "无", "none")
 
+# A list marker the summarizer wrote in front of an item: "- ", "* ", "1. ",
+# "2)", "3、", "第4条". The numbered form is load-bearing and was measured in
+# production (2026-09-16): the summarizer prompt asks for "[还悬着] 1-3 条", the
+# model writes that as a numbered list, and the marker used to be stored
+# verbatim in the item text AND folded into the dedup key. Two costs followed:
+# the injected/summary-visible text carried "1. " junk, and — because the key is
+# the first 40 normalized characters — a topic whose number changed (it moved
+# down the list) produced a DIFFERENT key, so the row was re-inserted instead of
+# updated. Only a real separator after the digits counts, so a topic that
+# legitimately starts with a number ("42 是他最喜欢的数字…") is untouched.
+_LIST_MARKER = re.compile(
+    r"^(?:[-*·•]+|\(?\d{1,2}[.)、）]|第\s*\d{1,2}\s*[条、)）])\s*"
+)
+_SENTENCE_END = "。！!？?；;\n"
+# Paired delimiters whose contents must never be split: a sentence mark inside
+# quotes or parentheses belongs to the quoted sentence, and splitting there
+# corrupts it. Measured in production: `…问了句"几点了？"，Monika说不知道…` was
+# stored as two open_loop rows — `用户最后问了句"几点了` and `"，Monika说不知道…`
+# (memory.db ids 78/79, same shape at 132/133).
+_QUOTE_PAIRS = {
+    "「": "」", "『": "』", "“": "”", "‘": "’", "（": "）", "(": ")", "【": "】",
+}
+# The ASCII double quote is symmetric (the same character opens and closes), so
+# it is handled as a toggle — and only when the body holds an even number of
+# them. With an odd count the pairing is unknowable, and toggling would open a
+# span that swallows every following separator; there the quote is treated as an
+# ordinary character. The ASCII single quote is deliberately NOT a quote at all:
+# an English contraction ("don't") would do the same damage permanently.
+_SYMMETRIC_QUOTE = '"'
+_MAX_QUOTED_SPAN = 80
+
+
+def _strip_list_marker(value: str) -> str:
+    """Drop leading list markers ("- ", "1. ", "第2条 ") from one item.
+
+    Loops so a doubly-marked line ("- 1. …") is fully stripped.
+    """
+    text = str(value or "").strip()
+    while True:
+        stripped = _LIST_MARKER.sub("", text, count=1).lstrip()
+        if stripped == text:
+            return text
+        text = stripped
+
+
+def _split_pending_items(body: str) -> list[str]:
+    """Split pending lines on sentence marks OUTSIDE quotes and parentheses."""
+    items: list[str] = []
+    current: list[str] = []
+    closer: str | None = None
+    span = 0
+    pair_symmetric = body.count(_SYMMETRIC_QUOTE) % 2 == 0
+    for char in body:
+        if closer is None:
+            if char in _QUOTE_PAIRS:
+                closer, span = _QUOTE_PAIRS[char], 0
+                current.append(char)
+                continue
+            if char == _SYMMETRIC_QUOTE and pair_symmetric:
+                closer, span = _SYMMETRIC_QUOTE, 0
+                current.append(char)
+                continue
+            if char in _SENTENCE_END:
+                items.append("".join(current))
+                current = []
+                continue
+            current.append(char)
+            continue
+        # Inside a span: sentence marks are content, not separators.
+        current.append(char)
+        span += 1
+        if char == closer or span > _MAX_QUOTED_SPAN:
+            closer = None
+    items.append("".join(current))
+    return items
+
 
 def _parse_pending_section(summary: str) -> list[str]:
     """Parse pending-topic items out of the summary's [还悬着] section.
@@ -68,16 +144,25 @@ def _parse_pending_section(summary: str) -> list[str]:
     if not body or body.strip().strip("：:") in _EMPTY_PENDING_MARKERS:
         return []
     items: list[str] = []
-    for chunk in re.split(r"[\n；;。！!？?]+", body):
-        chunk = chunk.strip().lstrip("-*·• ")
+    for chunk in _split_pending_items(body):
+        chunk = _strip_list_marker(chunk)
         if chunk and len(chunk) >= 4:
             items.append(chunk)
     return items[:3]
 
 
 def _pending_topic_key(content: str) -> str:
-    """Stable dedup key for a pending topic (word-normalized content)."""
-    normalized = re.sub(r"[\W_]+", "", content.lower())
+    """Stable dedup key for a pending topic (word-normalized content).
+
+    The key is what `upsert_memory` matches on, so it must not depend on where
+    the topic sat in the list: the marker is stripped first (see `_LIST_MARKER`),
+    otherwise "1. 他右脸…" and "2. 他右脸…" — the same thread one cycle apart —
+    normalize to different keys and the row is re-inserted rather than updated.
+    CJK characters are word characters, so the digits stayed in the key and also
+    shifted the truncated content window by one character, which is why this
+    has to strip the marker rather than merely filter non-word characters.
+    """
+    normalized = re.sub(r"[\W_]+", "", _strip_list_marker(content).lower())
     return normalized[:40] or "topic"
 
 

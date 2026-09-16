@@ -12,6 +12,27 @@ _ITEM_LIMIT = 240
 _RELATIONSHIP_LIMIT = 600
 _TOTAL_LIMIT = 6_000
 
+# The three relationship tiers are rendered ONE AT A TIME, chosen by the
+# character's current affinity stage (ContextAssembler.relationship_stage).
+#
+# Rendering all three at once was the original behaviour and it was wrong on both
+# axes: the model read three contradictory modes in the same block ("新关系：克制 /
+# 亲密关系：坦率"), and a character at 亲密 paid tokens every turn for the two tiers
+# that did not apply. Emitting one tier also makes the unused tiers free, so a card
+# can describe all three stages without costing anything per turn.
+#
+# An empty stage means the relationship is unknown (no dynamic state yet); the
+# cautious "new" tier is the safe default and keeps a no-argument ``to_prompt()``
+# meaningful.
+_TIER_BY_STAGE = {
+    "陌生": "new",
+    "初识": "new",
+    "熟悉": "familiar",
+    "亲密": "close",
+    "挚友": "close",
+}
+_TIER_LABELS = (("new", "新关系"), ("familiar", "熟悉关系"), ("close", "亲密关系"))
+
 
 def _items(value: Any, field: str) -> list[str]:
     if value in (None, ""):
@@ -104,7 +125,7 @@ class PersonalityProfile:
     def to_dict(self) -> dict[str, Any]:
         return deepcopy(self.data)
 
-    def to_prompt(self) -> str:
+    def to_prompt(self, stage: str = "") -> str:
         if not self.data:
             return ""
         lines = ["[结构化稳定人格]"]
@@ -122,9 +143,11 @@ class PersonalityProfile:
         preferences = self.data["self_preferences"]
         append("角色自己的喜好", preferences["likes"])
         append("角色自己的反感", preferences["dislikes"])
+        # Exactly one tier, chosen by the current stage (see _TIER_BY_STAGE).
         relationship = self.data["relationship_style"]
-        for key, label in (("new", "新关系"), ("familiar", "熟悉关系"), ("close", "亲密关系")):
-            if relationship[key]:
+        tier_key = _TIER_BY_STAGE.get(stage, "new")
+        for key, label in _TIER_LABELS:
+            if key == tier_key and relationship[key]:
                 lines.append(f"- {label}：{relationship[key]}")
         append("行为边界", self.data["boundaries"])
         lines.append("- 这些是角色的稳定倾向；不要混入从交互学习到的用户状态，也不要逐条复述。")

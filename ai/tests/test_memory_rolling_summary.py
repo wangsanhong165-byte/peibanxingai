@@ -226,7 +226,11 @@ def test_ticker_preserves_unchanged_summary(tmp_compiler, monkeypatch):
 
 def test_retrieve_injects_summary_last(tmp_compiler):
     store = MemoryStore(base_dir=tmp_compiler)
-    store.add_fact("用户喜欢咖啡", ["咖啡"], character_id="monika")
+    store.upsert_memory(
+        memory_type="preference", subject="user", predicate="likes",
+        content="用户喜欢咖啡", character_id="monika",
+        stable_key="preference:user:咖啡",
+    )
     write_conversation_summary("monika", "近期聊了很多咖啡")
 
     mem = SQLiteMemory(store=store)
@@ -240,7 +244,11 @@ def test_retrieve_injects_summary_last(tmp_compiler):
 
 def test_retrieve_no_summary_no_entry(tmp_compiler):
     store = MemoryStore(base_dir=tmp_compiler)
-    store.add_fact("用户喜欢咖啡", ["咖啡"], character_id="monika")
+    store.upsert_memory(
+        memory_type="preference", subject="user", predicate="likes",
+        content="用户喜欢咖啡", character_id="monika",
+        stable_key="preference:user:咖啡",
+    )
     mem = SQLiteMemory(store=store)
     results = asyncio.run(mem.retrieve("咖啡", character_id="monika", limit=5))
     assert all(r["type"] != "conversation_summary" for r in results)

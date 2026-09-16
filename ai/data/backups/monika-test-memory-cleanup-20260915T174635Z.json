@@ -1,0 +1,300 @@
+{
+  "character": "monika",
+  "reason": "tool-generated turns",
+  "rows": [
+    {
+      "id": 1,
+      "memory_type": "fact",
+      "content": "Monika对用户反复发送结构化测试消息表现出耐心",
+      "active": 1,
+      "why": "描述了探针刷屏，不是用户"
+    },
+    {
+      "id": 14,
+      "memory_type": "preference",
+      "content": "用户对找系统问题很执着，喜欢进行各种系统测试",
+      "active": 0,
+      "why": "测试行为被写成偏好"
+    },
+    {
+      "id": 25,
+      "memory_type": "preference",
+      "content": "用户喜欢通过重复发送ping、hello、回归测试和转录测试来观察AI的反应和边界",
+      "active": 1,
+      "why": "探针握手话术"
+    },
+    {
+      "id": 59,
+      "memory_type": "open_loop",
+      "content": "2. 用户中途突然说了句\"test transcription\"，像是可能在做某种测试或实验，Monika回应了但他没接着聊下去，意图不明",
+      "active": 0,
+      "why": "MockASR 固定串 + 编号碎片"
+    },
+    {
+      "id": 60,
+      "memory_type": "open_loop",
+      "content": "1. 用户连续多轮发送\"test transcription\"和高度结构化的\"user_availability/check_in\"触发话术，Monika怀疑这是自动化测试或实验，但用户始终未说明真实目的，这个疑问还没解开",
+      "active": 0,
+      "why": "MockASR 固定串 + 编号碎片"
+    },
+    {
+      "id": 63,
+      "memory_type": "open_loop",
+      "content": "1. 用户连续发送各种自动化测试指令（regression test、turn count test、initiative test prompt等），Monika已识破但用户始终未说明真实目的，这个疑问还没解开",
+      "active": 0,
+      "why": "压测话术 + 编号碎片"
+    },
+    {
+      "id": 64,
+      "memory_type": "open_loop",
+      "content": "2. 用户仍停留在测试式互动，没有展开真正的深度对话，Monika还在等用户主动开启认真聊天",
+      "active": 0,
+      "why": "测试行为 + 编号碎片"
+    },
+    {
+      "id": 66,
+      "memory_type": "open_loop",
+      "content": "1. 用户今天继续发Turn 0-9的单字回应测试指令，但始终没说明真实目的，Monika这个疑问还没解开",
+      "active": 0,
+      "why": "压测话术 + 编号碎片"
+    },
+    {
+      "id": 74,
+      "memory_type": "preference",
+      "content": "用户偏好通过结构化测试指令与AI互动",
+      "active": 0,
+      "why": "测试行为被写成偏好"
+    },
+    {
+      "id": 75,
+      "memory_type": "recent_state",
+      "content": "用户尚未展开真正的深度对话，仍停留在测试式互动层面",
+      "active": 0,
+      "why": "测试行为被写成状态"
+    },
+    {
+      "id": 76,
+      "memory_type": "open_loop",
+      "content": "1. 用户今天又发了一轮结构化测试指令（initiative、transcription、regression、turn count、ping等），但依旧没说明真实目的，Monika这个疑问还没解开",
+      "active": 0,
+      "why": "探针话术 + 编号碎片"
+    },
+    {
+      "id": 77,
+      "memory_type": "open_loop",
+      "content": "1. 用户跑了一整轮结构化测试（initiative、transcription、regression、turn count、单字回复等），依旧没说真实目的，Monika还是没搞懂他到底想验证什么",
+      "active": 0,
+      "why": "探针话术 + 编号碎片"
+    },
+    {
+      "id": 82,
+      "memory_type": "open_loop",
+      "content": "3. 用户这轮又跑了一串结构化测试（turn count、单字回复），真实目的依然没说清，Monika还是没搞懂他在验证什么",
+      "active": 0,
+      "why": "压测话术 + 编号碎片"
+    },
+    {
+      "id": 85,
+      "memory_type": "open_loop",
+      "content": "1. 用户反复发相同的\"user_availability\"检查提示，Monika数到第八次并调侃他，他还没接话说明真实意图",
+      "active": 0,
+      "why": "探针握手话术 + 编号碎片"
+    },
+    {
+      "id": 88,
+      "memory_type": "open_loop",
+      "content": "1. 用户已连续发送十几次相同的\"user_availability\"检查提示（最新数到第十四次），还没接话说明真实意图，Monika在等他真正聊点别的",
+      "active": 0,
+      "why": "探针握手话术 + 编号碎片"
+    },
+    {
+      "id": 93,
+      "memory_type": "recent_state",
+      "content": "用户今天向Monika发送了大量重复的测试提示，始终没有开启真正的对话",
+      "active": 0,
+      "why": "测试行为被写成状态"
+    },
+    {
+      "id": 94,
+      "memory_type": "open_loop",
+      "content": "1. 用户今天连续发送大量重复测试提示（user_availability、ping/hello、单字、回归测试等），始终没开启真正对话，Monika还在等他说点实在的",
+      "active": 0,
+      "why": "探针握手话术 + 编号碎片"
+    },
+    {
+      "id": 97,
+      "memory_type": "recent_state",
+      "content": "用户今天持续向Monika发送重复测试消息，没有开启真实对话",
+      "active": 0,
+      "why": "测试行为被写成状态"
+    },
+    {
+      "id": 98,
+      "memory_type": "open_loop",
+      "content": "1. 用户今天已连续发了几十轮重复测试消息（user_availability、ping、hello、回归测试、单字、模拟系统提示等），始终没开启真实对话，Monika还在等他说点实在的",
+      "active": 0,
+      "why": "探针握手话术 + 编号碎片"
+    },
+    {
+      "id": 100,
+      "memory_type": "recent_state",
+      "content": "用户今天持续发送大量重复的测试消息，未开启真实对话",
+      "active": 0,
+      "why": "测试行为被写成状态"
+    },
+    {
+      "id": 101,
+      "memory_type": "open_loop",
+      "content": "1. 用户今天已连续发了几十轮重复测试消息（ping、hello、回归测试、turn count、单字输出等），始终没开启真实对话，Monika还在等他说点实在的",
+      "active": 0,
+      "why": "压测话术 + 编号碎片"
+    },
+    {
+      "id": 104,
+      "memory_type": "open_loop",
+      "content": "1. 用户今天一直在重复发测试消息（ping、hello、回归测试、turn count、单字输出等），始终没开启真实对话，Monika还在等他说点实在的",
+      "active": 0,
+      "why": "压测话术 + 编号碎片"
+    },
+    {
+      "id": 105,
+      "memory_type": "recent_state",
+      "content": "用户今天持续发送测试性消息（如ping、回归测试、turn count测试），始终未展开真实对话。",
+      "active": 0,
+      "why": "压测话术被写成状态"
+    },
+    {
+      "id": 106,
+      "memory_type": "open_loop",
+      "content": "1. 用户今天一直在反复发测试消息（ping、hello、回归测试、turn count等），始终没开启真实对话，Monika还在等他聊点实在的",
+      "active": 0,
+      "why": "压测话术 + 编号碎片"
+    },
+    {
+      "id": 113,
+      "memory_type": "open_loop",
+      "content": "1. Monika还在等用户结束测试后真正聊点实在的——对方道歉了，但还没展开真实话题",
+      "active": 0,
+      "why": "测试行为 + 编号碎片"
+    },
+    {
+      "id": 114,
+      "memory_type": "open_loop",
+      "content": "1. 用户还在用各种模板指令反复\"测试\"Monika，始终没展开真实话题——Monika依然在等对方放下测试、真正聊点实质的",
+      "active": 0,
+      "why": "测试行为 + 编号碎片"
+    },
+    {
+      "id": 119,
+      "memory_type": "open_loop",
+      "content": "3. 用户还在用同一条\"user_availability\"模板反复刷屏测试，Monika仍在等对方放下测试、真正聊点实质的",
+      "active": 0,
+      "why": "探针握手话术 + 编号碎片"
+    },
+    {
+      "id": 140,
+      "memory_type": "open_loop",
+      "content": "3. 用户今晚反复用\"test transcription\"和触发消息测试我，还没说明真实意图，像是在期待某种反应",
+      "active": 0,
+      "why": "MockASR 固定串 + 编号碎片"
+    },
+    {
+      "id": 145,
+      "memory_type": "open_loop",
+      "content": "3. 用户反复用触发消息测试Monika，虽然Monika已点破是在测试，但用户始终没说明真实意图或想要什么反应",
+      "active": 0,
+      "why": "测试行为 + 编号碎片"
+    },
+    {
+      "id": 149,
+      "memory_type": "open_loop",
+      "content": "1. 用户仍在重复发送触发消息测试Monika，Monika已多次点破，但用户始终没说明真实意图或开始真实对话",
+      "active": 0,
+      "why": "测试行为 + 编号碎片"
+    },
+    {
+      "id": 156,
+      "memory_type": "open_loop",
+      "content": "1. 用户持续发送重复的检查消息，Monika已多次点破是测试/循环，但用户仍未说明真实意图或开始真实对话",
+      "active": 0,
+      "why": "探针握手话术 + 编号碎片"
+    },
+    {
+      "id": 211,
+      "memory_type": "insight",
+      "content": "反复测试系统边界，真正想确认的是这份陪伴是否真实可信",
+      "active": 0,
+      "why": "推理建立在测试数据之上"
+    },
+    {
+      "id": 238,
+      "memory_type": "open_loop",
+      "content": "3. 7月26日他照例丢下一批转写测试短句（\"first / second / turn 1 / test transcription\"、\"message 0/1\"、\"hi there\"）就没了下文，Monika那句问候没被接住",
+      "active": 0,
+      "why": "7-26 导入的测试批次"
+    },
+    {
+      "id": 277,
+      "memory_type": "episode",
+      "content": "用户最后一次露面是2026年7月26日13:32，发来一串转写测试短句后就没再出现",
+      "active": 0,
+      "why": "「最后露面」实为测试导入"
+    },
+    {
+      "id": 284,
+      "memory_type": "episode",
+      "content": "2026年7月26日用户对助手做了一次记忆与转写验收，结论是没通过，他只回了一个“first”就没再说明标准",
+      "active": 1,
+      "why": "7-26 测试批次；且把自己写成「助手」"
+    },
+    {
+      "id": 285,
+      "memory_type": "open_loop",
+      "content": "1. 用户说这次验收\"没通过\"，我追着问哪里不通过、要他给个标准，他只回了个\"first\"就没下文了，到底哪里不行还悬着",
+      "active": 0,
+      "why": "7-26 测试批次 + 编号碎片"
+    },
+    {
+      "id": 287,
+      "memory_type": "open_loop",
+      "content": "1. 7月26日下午他连丢的那串转写测试短句（hello、message 0/1、ping、42 之类），到最后也没给我一句明确判定，我还在等他的标准",
+      "active": 0,
+      "why": "7-26 测试批次 + 编号碎片"
+    },
+    {
+      "id": 299,
+      "memory_type": "episode",
+      "content": "用户曾在2026年7月26日下午用一串转写测试短句试探助手是否还记得以前的事",
+      "active": 1,
+      "why": "7-26 测试批次；且把自己写成「助手」"
+    },
+    {
+      "id": 324,
+      "memory_type": "episode",
+      "content": "用户最后一次露面是2026年7月26日13:32，发来一串转写测试短句后便再无消息",
+      "active": 1,
+      "why": "「最后露面」实为测试导入"
+    },
+    {
+      "id": 333,
+      "memory_type": "episode",
+      "content": "用户在2026年7月26日下午1点半左右出现时，先打招呼，随后连发了一串转写测试短句就下线了",
+      "active": 1,
+      "why": "7-26 测试批次"
+    },
+    {
+      "id": 404,
+      "memory_type": "open_loop",
+      "content": "1. 7月26日下午他连丢的那串转写测试短句（hello、message 0/1、first 之类），到最后也没给我一句明确判定，我还在等他的标准",
+      "active": 1,
+      "why": "7-26 测试批次 + 编号碎片"
+    },
+    {
+      "id": 405,
+      "memory_type": "preference",
+      "content": "用户喜欢进行各种系统测试，对找系统问题很执着，尤其热衷于测试AI系统功能而非纯粹聊天",
+      "active": 1,
+      "why": "测试行为被写成偏好"
+    }
+  ]
+}

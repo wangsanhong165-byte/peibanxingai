@@ -8,7 +8,6 @@ surfaces that any memory-write upgrade depends on:
   - memory edit/forget from the management layer cannot cross characters
 """
 
-from app.memory.lifecycle import store_candidates
 from app.memory.store import MemoryStore
 from app.memory import compiler as compiler_mod
 from app.memory.compiler import (
@@ -18,10 +17,23 @@ from app.memory.compiler import (
 )
 
 
+def _seed(store, fact: str, character_id: str = "", **extra) -> None:
+    """Store one fact-shaped candidate through the normalizing write path.
+
+    (Local to the tests: `lifecycle.store_candidates` used to expose this from
+    production code, where a test-only helper did not belong.)
+    """
+    from app.memory.lifecycle import normalize_candidate
+
+    candidate = normalize_candidate({"fact": fact, "confidence": 0.7, **extra})
+    assert candidate is not None
+    store.upsert_memory(character_id=character_id, **candidate)
+
+
 def test_hybrid_retrieval_does_not_leak_other_character_facts(tmp_path):
     store = MemoryStore(base_dir=tmp_path)
-    store_candidates(store, [{"fact": "Alpha owns a unique blue key"}], "alpha")
-    store_candidates(store, [{"fact": "Beta owns a unique red key"}], "beta")
+    _seed(store, "Alpha owns a unique blue key", "alpha")
+    _seed(store, "Beta owns a unique red key", "beta")
 
     alpha = store.search_memories("key", character_id="alpha", limit=10)
     contents = [row["content"] for row in alpha]

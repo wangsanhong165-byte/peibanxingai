@@ -135,13 +135,3 @@ def normalize_candidate(raw: dict[str, Any]) -> dict | None:
         "tags": tags,
         "paraphrases": paraphrases,
     }
-
-
-def store_candidates(store, candidates: list[dict], character_id: str = "") -> list[int]:
-    stored = []
-    for raw in candidates:
-        item = normalize_candidate(raw)
-        if item is None:
-            continue
-        stored.append(store.upsert_memory(character_id=character_id, **item))
-    return stored

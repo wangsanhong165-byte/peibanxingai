@@ -33,24 +33,30 @@ class Persona:
     def profile(self) -> PersonalityProfile:
         return PersonalityProfile.from_card(self._card)
 
-    @property
-    def prompt_context(self) -> str:
-        """Return stable identity context without learned user state."""
+    def prompt_context_for(self, stage: str = "") -> str:
+        """Stable identity context, with one relationship tier picked by `stage`.
+
+        ``stage`` is the character's current affinity stage
+        (``ContextAssembler.relationship_stage``). The caller supplies it because
+        the stage is dynamic state and this block is deliberately the *stable*
+        half of the prompt; an empty stage falls back to the profile's default.
+        """
         parts = []
         if self.display_name:
             parts.append(f"You are {self.display_name}.")
         if self.setting:
             parts.append(self.setting)
-        structured = self.profile.to_prompt()
+        structured = self.profile.to_prompt(stage)
         if structured:
             parts.append(structured)
         return "\n".join(parts)
 
     @property
+    def prompt_context(self) -> str:
+        """Return stable identity context without learned user state."""
+        return self.prompt_context_for()
+
+    @property
     def color(self) -> str:
         return self._card.get("color", "#888888")
 
-    @property
-    def raw_card(self) -> dict:
-        """Access the validated raw card for provider adapters."""
-        return self._card
