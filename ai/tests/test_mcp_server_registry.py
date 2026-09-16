@@ -118,3 +118,68 @@ def test_production_search_server_uses_the_managed_python_environment():
     assert search["command"] == "python"
     assert search["args"] == ["-m", "duckduckgo_mcp_server.server"]
     assert search["env"]["DDG_SEARCH_BACKEND"] == "auto"
+
+
+def test_env_block_keeps_the_sessions_network_routing(tmp_path: Path, monkeypatch):
+    """An `env` block replaces the child environment, so routing must be re-added.
+
+    Measured 2026-09-16: ddg-search's one-key env block left the child with no
+    proxy configuration, DuckDuckGo was unreachable from this network (a direct
+    connection also timed out), and 8 of the last 9 `search` calls died in the
+    supervisor's 20 s tool_timeout. A user who has a working proxy must not have
+    it stripped by the server definition.
+    """
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:7897")
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("SSL_CERT_FILE", "C:/certs/proxy-ca.pem")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-should-not-be-passed-on")
+    config_path = tmp_path / "config" / "mcp_servers.json"
+    config_path.parent.mkdir()
+    config_path.write_text(
+        json.dumps({
+            "mcp_servers": {
+                "search": {
+                    "command": "python",
+                    "args": ["-m", "example_mcp"],
+                    "env": {"EXAMPLE_FLAG": "1"},
+                },
+                "plain": {"command": "python", "args": ["-m", "other_mcp"]},
+            }
+        }),
+        encoding="utf-8",
+    )
+
+    registry = ServerRegistry(config_path)
+
+    search = registry.get_server("search")
+    assert search is not None
+    assert search.env["HTTPS_PROXY"] == "http://127.0.0.1:7897"
+    assert search.env["NO_PROXY"] == "127.0.0.1,localhost"
+    assert search.env["SSL_CERT_FILE"] == "C:/certs/proxy-ca.pem"
+    # The block's own keys survive, and secrets are not handed to a third party.
+    assert search.env["EXAMPLE_FLAG"] == "1"
+    assert "DEEPSEEK_API_KEY" not in search.env
+    # No env block -> unchanged (SDK inherits the environment itself).
+    plain = registry.get_server("plain")
+    assert plain is not None
+    assert plain.env is None
+
+
+def test_env_block_keys_win_over_the_session(tmp_path: Path, monkeypatch):
+    """An explicit override in the config is authoritative, not merged the other way."""
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:7897")
+    config_path = tmp_path / "config" / "mcp_servers.json"
+    config_path.parent.mkdir()
+    config_path.write_text(
+        json.dumps({"mcp_servers": {"search": {
+            "command": "python",
+            "args": ["-m", "example_mcp"],
+            "env": {"HTTPS_PROXY": "http://127.0.0.1:1080"},
+        }}}),
+        encoding="utf-8",
+    )
+
+    search = ServerRegistry(config_path).get_server("search")
+
+    assert search is not None
+    assert search.env["HTTPS_PROXY"] == "http://127.0.0.1:1080"

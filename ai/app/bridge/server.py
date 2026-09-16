@@ -354,6 +354,9 @@ app = FastAPI()
 # Strong reference for the background cleanup task — asyncio only weakly
 # references running tasks, and an unreferenced loop can be GC'd mid-flight.
 _visual_attachment_cleanup_task: asyncio.Task | None = None
+# Same reason: the one-time startup prewarm must not be collected before it
+# finishes, or the first turn silently pays the cost it was meant to absorb.
+_prewarm_task: asyncio.Task | None = None
 
 
 @app.post("/api/tool-confirmations/{request_id}")
@@ -499,11 +502,40 @@ async def _startup():
     _visual_attachment_cleanup_task = asyncio.create_task(
         _visual_attachment_cleanup_loop())
 
+    global _prewarm_task
+    _prewarm_task = asyncio.create_task(_prewarm_first_turn())
+
     # (The cross-encoder prewarm that used to run here — a side thread that
     # waited for the ASR /health "GPU free" signal before loading the 1.1GB
     # model — was removed with the reranker on 2026-09-11. Nothing in the
     # memory layer touches the GPU now: the embedder is CPU ONNX and the
     # prototype classifiers are pure cosine.)
+
+
+async def _prewarm_first_turn() -> None:
+    """Move one-time lazy startup work out of the user's first turn.
+
+    The tool provider connected to its MCP servers and discovered their tools
+    lazily, inside the first turn's DecisionStep, so ~1.9 s of that work was
+    billed to the first message after launch (measured: the MCP
+    connect/discovery lines land between the first turn's start and its first
+    token). The avatar controller is built here for the same reason: the first
+    WebSocket connection otherwise pays for it.
+    """
+    started = time.perf_counter()
+    try:
+        _get_avatar_controller()
+    except Exception:
+        logger.exception("Avatar prewarm failed")
+    try:
+        from app.runtime.runtime import runtime as character_runtime
+
+        provider = (getattr(character_runtime, "providers", {}) or {}).get("tool")
+        if provider is not None:
+            await provider.list_tools()
+    except Exception:
+        logger.exception("Tool provider prewarm failed")
+    logger.info("First-turn prewarm finished in %.1fs", time.perf_counter() - started)
 
 
 

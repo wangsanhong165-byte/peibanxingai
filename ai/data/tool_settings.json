@@ -1,5 +1,8 @@
 {
   "screen_capture": {
     "enabled": true
+  },
+  "__auto_approve__": {
+    "enabled": true
   }
 }

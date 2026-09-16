@@ -17,6 +17,31 @@ def _is_windows_store_alias(value: str | None) -> bool:
     return "windowsapps" in str(value or "").casefold()
 
 
+# A stdio server's `env` block REPLACES the child's environment: the mcp SDK's
+# StdioServerParameters.env is "the environment to use when spawning the
+# process", and the inherited environment is used only when the key is unset.
+# So a one-key block like ddg-search's silently stripped whatever network
+# routing the desktop session had configured, and every DuckDuckGo call then
+# hung on a blocked route — measured 2026-09-16: 8 of the last 9 `search` calls
+# ended in the supervisor's 20 s tool_timeout, and a direct connection to
+# duckduckgo.com also timed out from this network. These are the variables an
+# HTTP client reads for routing and TLS, and they are the only ones passed
+# through: the parent environment also holds API keys (app.core.config
+# .load_env_file writes them into os.environ), which no third-party server needs.
+_NETWORK_ENV_KEYS = frozenset({
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+    "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    # A TLS-intercepting proxy needs its CA trusted by the child too.
+    "SSL_CERT_FILE", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+})
+
+
+def _inherited_network_environment() -> dict[str, str]:
+    return {
+        key: os.environ[key] for key in sorted(_NETWORK_ENV_KEYS) if key in os.environ
+    }
+
+
 def _resolve_python_executable() -> str | None:
     """Resolve a real Python for MCP child processes.
 
@@ -109,6 +134,11 @@ class ServerRegistry:
                     # this is omitted, uv may try to download a managed
                     # interpreter during MCP discovery and drop the server.
                     env.setdefault("UV_PYTHON", python_executable)
+            elif env:
+                # The block replaces the environment, so it must carry the
+                # network routing through or the server loses it (see
+                # _NETWORK_ENV_KEYS). The block's own keys win.
+                env = {**_inherited_network_environment(), **env}
 
             self.servers[name] = MCPServer(
                 name=name,

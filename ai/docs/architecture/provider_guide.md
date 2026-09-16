@@ -125,6 +125,24 @@ Check the config condition. For example, `LegacyToolProvider` requires `config/m
 
 `ProviderFactory.discover()` catches and silently skips import errors. Check that all dependencies are installed and env vars are set.
 
+### Issue: An MCP server cannot reach the network
+
+A per-server `env` block in `config/mcp_servers.json` **replaces** the child
+process's environment — the mcp SDK inherits the parent environment only when the
+key is absent. So a block that declares a single flag also strips the session's
+proxy configuration, and a server that needs an outbound route (ddg-search) fails
+even though the app itself can reach the internet. The registry now forwards the
+network-routing variables (`HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` / `NO_PROXY`
+in both cases, plus `SSL_CERT_FILE` / `REQUESTS_CA_BUNDLE` / `CURL_CA_BUNDLE`) and
+the block's own keys still win; secrets such as `DEEPSEEK_API_KEY` are deliberately
+not forwarded.
+
+Symptom to recognise: every call to one MCP tool ends as `status: "timeout"` in the
+turn trace's `tools` list (the supervisor ceiling is 20 s,
+`app/runtime/tool_execution.py:19`) while other tools return `ok`. Verify the route
+by hand before changing anything — a direct `curl` to the service the server talks
+to, with and without `-x <proxy>`.
+
 ### Issue: Sync adapter blocks the event loop
 
 All providers wrap synchronous adapters via `asyncio.to_thread()`. If a provider doesn't use `to_thread`, it will block. Pattern:
