@@ -126,7 +126,9 @@ export interface EventPayloadMap {
   'assistant.text.completed': {
     text: string
     reasoning: string
-    segments: Array<{ text: string; emotion: string; behavior: string }>
+    // `speech_text` is present only for a character whose voice speaks a
+    // different language than the reader; the subtitle always uses `text`.
+    segments: Array<{ text: string; emotion: string; behavior: string; speech_text?: string }>
   }
   'assistant.failed': FailurePayload
     'character.intent': {

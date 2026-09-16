@@ -14,10 +14,28 @@ import {
 test('builds a thin reference character payload with model and voice ids', () => {
   assert.deepEqual(buildCharacterPayload({
     id: ' Lantern ', name: 'Lantern', persona: 'A concise persona.',
-    replyLanguage: 'zh', modelId: 'Design_genius_White', voiceId: 'monika',
+    replyLanguage: 'zh', speechLanguage: '', modelId: 'Design_genius_White', voiceId: 'monika',
   }), {
     id: 'lantern', name: 'Lantern', persona: 'A concise persona.', reply_language: 'zh',
-    model_id: 'Design_genius_White', voice_id: 'monika',
+    speech_language: '', model_id: 'Design_genius_White', voice_id: 'monika',
+  })
+})
+
+test('carries an explicit spoken language through create and update payloads', () => {
+  // A voice trained on Japanese: the character reads Chinese and speaks Japanese.
+  assert.deepEqual(buildCharacterPayload({
+    id: 'lantern', name: 'Lantern', persona: 'persona',
+    replyLanguage: 'zh', speechLanguage: 'ja', modelId: 'shirone', voiceId: 'qiong',
+  }), {
+    id: 'lantern', name: 'Lantern', persona: 'persona', reply_language: 'zh',
+    speech_language: 'ja', model_id: 'shirone', voice_id: 'qiong',
+  })
+  assert.deepEqual(buildCharacterUpdatePayload({
+    id: 'lantern', name: 'Lantern', persona: 'persona',
+    replyLanguage: 'zh', speechLanguage: 'ja', modelId: 'shirone', voiceId: 'qiong',
+  }, true), {
+    name: 'Lantern', persona: 'persona', reply_language: 'zh', speech_language: 'ja',
+    model_id: 'shirone', voice_id: 'qiong',
   })
 })
 
@@ -25,12 +43,21 @@ test('builds a voice pack payload without mixing reply and reference languages',
   assert.deepEqual(buildVoicePayload({
     id: ' Monika ', name: 'Monika', promptLanguage: 'en', promptText: 'reference',
     referenceAudio: 'C:/assets/reference.wav', t2sModel: 'C:/assets/voice.ckpt',
-    vitsModel: 'C:/assets/voice.pth',
+    vitsModel: 'C:/assets/voice.pth', referenceOnly: false,
   }), {
     id: 'monika', name: 'Monika', prompt_text: 'reference', prompt_lang: 'en',
     reference_audio: 'C:/assets/reference.wav', t2s_model: 'C:/assets/voice.ckpt',
-    vits_model: 'C:/assets/voice.pth',
+    vits_model: 'C:/assets/voice.pth', reference_only: false,
   })
+})
+
+test('reference_only asks the backend to point at the weights instead of copying them', () => {
+  const payload = buildVoicePayload({
+    id: 'qiong', name: '穹妹', promptLanguage: 'ja', promptText: 'reference',
+    referenceAudio: 'C:/engine/ref.wav', t2sModel: 'C:/engine/voice.ckpt',
+    vitsModel: 'C:/engine/voice.pth', referenceOnly: true,
+  })
+  assert.equal(payload.reference_only, true)
 })
 
 test('reads only valid dynamic character descriptors from management data', () => {
@@ -43,7 +70,7 @@ test('reads only valid dynamic character descriptors from management data', () =
   }), {
     activeCharacterId: 'lantern',
     characters: [
-      { id: 'lantern', name: 'Lantern', replyLanguage: 'zh', live2dModel: 'lantern', voiceConfigured: true },
+      { id: 'lantern', name: 'Lantern', replyLanguage: 'zh', speechLanguage: '', live2dModel: 'lantern', voiceConfigured: true },
     ],
   })
 })
@@ -81,7 +108,7 @@ test('round-trips structured personality separately from the legacy persona text
   }
   assert.deepEqual(buildCharacterPayload({
     id: 'alice', name: 'Alice', persona: 'legacy persona', personalityProfile,
-    replyLanguage: 'zh', modelId: 'shirone', voiceId: 'alice',
+    replyLanguage: 'zh', speechLanguage: '', modelId: 'shirone', voiceId: 'alice',
   }), {
     id: 'alice', name: 'Alice', persona: 'legacy persona',
     personality_profile: {
@@ -91,7 +118,7 @@ test('round-trips structured personality separately from the legacy persona text
       relationship_style: { new: '友好克制', familiar: '', close: '坦率' },
       boundaries: ['不越界'],
     },
-    reply_language: 'zh', model_id: 'shirone', voice_id: 'alice',
+    reply_language: 'zh', speech_language: '', model_id: 'shirone', voice_id: 'alice',
   })
 
   const detail = readCharacterDetail({ character: {
@@ -122,7 +149,7 @@ test('reads editable character detail without exposing the raw character card', 
       relationshipStyle: { new: '', familiar: '', close: '' },
       boundaries: [],
     },
-    replyLanguage: 'zh', modelId: 'Design_genius_White', voiceId: 'monika',
+    replyLanguage: 'zh', speechLanguage: '', modelId: 'Design_genius_White', voiceId: 'monika',
     voiceName: 'Monika', resourceMode: 'reference',
     resourceReferencesEditable: true, personaOverrideActive: true,
     live2dModel: 'Design_genius_White', voiceConfigured: true,
@@ -132,18 +159,19 @@ test('reads editable character detail without exposing the raw character card', 
 test('builds a reference-character update without a mutable character id', () => {
   assert.deepEqual(buildCharacterUpdatePayload({
     id: 'lantern', name: 'Lantern Prime', persona: 'Updated persona.',
-    replyLanguage: 'ja', modelId: 'new-model', voiceId: 'new-voice',
+    replyLanguage: 'ja', speechLanguage: '', modelId: 'new-model', voiceId: 'new-voice',
   }, true), {
     name: 'Lantern Prime', persona: 'Updated persona.', reply_language: 'ja',
-    model_id: 'new-model', voice_id: 'new-voice',
+    speech_language: '', model_id: 'new-model', voice_id: 'new-voice',
   })
 })
 
 test('omits locked embedded resources from a character update', () => {
   assert.deepEqual(buildCharacterUpdatePayload({
     id: 'lantern', name: 'Lantern Prime', persona: 'Updated persona.',
-    replyLanguage: 'ja', modelId: 'embedded-model', voiceId: '',
+    replyLanguage: 'ja', speechLanguage: '', modelId: 'embedded-model', voiceId: '',
   }, false), {
     name: 'Lantern Prime', persona: 'Updated persona.', reply_language: 'ja',
+    speech_language: '',
   })
 })

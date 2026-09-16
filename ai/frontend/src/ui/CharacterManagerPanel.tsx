@@ -27,12 +27,12 @@ type Props = {
 type Tab = 'characters' | 'voices' | 'models'
 
 const EMPTY_CHARACTER: CharacterForm = {
-  id: '', name: '', persona: '', replyLanguage: 'zh', modelId: '', voiceId: '',
-  personalityProfile: emptyPersonalityProfile(),
+  id: '', name: '', persona: '', replyLanguage: 'zh', speechLanguage: '',
+  modelId: '', voiceId: '', personalityProfile: emptyPersonalityProfile(),
 }
 const EMPTY_VOICE: VoiceForm = {
   id: '', name: '', promptLanguage: 'zh', promptText: '',
-  referenceAudio: '', t2sModel: '', vitsModel: '',
+  referenceAudio: '', t2sModel: '', vitsModel: '', referenceOnly: false,
 }
 
 const VOICE_ASSET_FIELDS = [
@@ -40,6 +40,42 @@ const VOICE_ASSET_FIELDS = [
   ['t2sModel', 't2s_model', 'GPT 模型（.ckpt）'],
   ['vitsModel', 'vits_model', 'SoVITS 模型（.pth）'],
 ] as const
+
+const SPEECH_LANGUAGE_OPTIONS: Array<[string, string]> = [
+  ['zh', '中文'], ['en', 'English'], ['ja', '日本語'], ['ko', '한국어'], ['yue', '粤语'],
+]
+
+/**
+ * What the saved character will actually do, spelled out.
+ *
+ * A voice trained on another language speaks that language while the subtitle
+ * stays in the reply language, so the model has to write every line twice. That
+ * rule is invisible from the two dropdowns alone, which is exactly why it is
+ * stated here instead of left to be discovered.
+ */
+function describeSpeechLanguage(form: CharacterForm, voices: VoiceDescriptor[]): string {
+  const voice = voices.find(item => item.id === form.voiceId)
+  const override = (form.speechLanguage || '').toLowerCase()
+  const voiceLanguage = (voice?.promptLang || '').toLowerCase()
+  const spoken = override || voiceLanguage
+  const display = (form.replyLanguage || '').toLowerCase()
+  const label = (code: string) =>
+    SPEECH_LANGUAGE_OPTIONS.find(([value]) => value === code)?.[1] || code
+
+  // The one combination the two dropdowns can disagree on, and the only one whose
+  // consequence is audible rather than merely longer: an explicit spoken language
+  // that is not the one this voice was trained on. The freedom to set it is kept
+  // deliberately — a cross-lingual voice is a legitimate choice — but it must not
+  // be silent, because nothing in the form reveals it.
+  if (override && voiceLanguage && override !== voiceLanguage) {
+    return `⚠ 所选声线按${label(voiceLanguage)}训练，但你指定以${label(override)}发声——`
+      + `声音会用它不熟悉的语言朗读，效果通常打折。把「发声语言」清空可让它跟随声线。`
+  }
+  if (!spoken || !display || spoken === display) {
+    return `发声与字幕同为${label(display) || '同一种语言'}，每轮只写一种语言。`
+  }
+  return `将以${label(spoken)}发声，字幕仍为${label(display)}——每轮要写两种语言，输出会变长。`
+}
 
 export function CharacterManagerPanel({ requestCommand, onActivate }: Props) {
   const [tab, setTab] = useState<Tab>('characters')
@@ -163,6 +199,7 @@ export function CharacterManagerPanel({ requestCommand, onActivate }: Props) {
         name: detail.name,
         persona: detail.persona,
         replyLanguage: detail.replyLanguage,
+        speechLanguage: detail.speechLanguage,
         modelId: detail.modelId,
         voiceId: detail.voiceId,
         personalityProfile: detail.personalityProfile,
@@ -267,6 +304,7 @@ export function CharacterManagerPanel({ requestCommand, onActivate }: Props) {
       const character: CharacterDescriptor = {
         id: String(raw.id), name: String(raw.name || raw.id),
         replyLanguage: String(raw.reply_language || characterForm.replyLanguage),
+        speechLanguage: String(raw.speech_language || characterForm.speechLanguage || ''),
         live2dModel: String(raw.live2d_model || ''),
         voiceConfigured: raw.voice_configured === true,
       }
@@ -406,6 +444,7 @@ export function CharacterManagerPanel({ requestCommand, onActivate }: Props) {
                 <label>角色 ID<input value={characterForm.id} disabled={Boolean(editingCharacter)} onChange={event => updateCharacter('id', event.target.value)} placeholder="例如 lantern（小写英文）" /></label>
                 <label>显示名称<input value={characterForm.name} onChange={event => updateCharacter('name', event.target.value)} placeholder="角色名称" /></label>
                 <label>回复语言<select value={characterForm.replyLanguage} onChange={event => updateCharacter('replyLanguage', event.target.value)}><option value="zh">中文</option><option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="yue">粤语</option></select></label>
+                <label>发声语言<select value={characterForm.speechLanguage} onChange={event => updateCharacter('speechLanguage', event.target.value)}><option value="">自动（跟随声线）</option>{SPEECH_LANGUAGE_OPTIONS.map(([code, label]) => <option key={code} value={code}>{label}</option>)}</select></label>
                 <label>Live2D 模型{editingCharacter && !editingCharacter.resourceReferencesEditable
                   ? <input value={characterForm.modelId} disabled />
                   : <select value={characterForm.modelId} onChange={event => updateCharacter('modelId', event.target.value)}>{models.map(model => <option key={model.id} value={model.id}>{model.id}{model.profile ? '' : '（未注册）'}</option>)}</select>}</label>
@@ -413,6 +452,7 @@ export function CharacterManagerPanel({ requestCommand, onActivate }: Props) {
                   ? <input value={editingCharacter.voiceName || '角色包内嵌声线'} disabled />
                   : <select value={characterForm.voiceId} onChange={event => updateCharacter('voiceId', event.target.value)}>{voices.map(voice => <option key={voice.id} value={voice.id}>{voice.name}（{voice.promptLang}）</option>)}</select>}</label>
               </div>
+              <p className="character-import-note">{describeSpeechLanguage(characterForm, voices)}</p>
               <label>角色设定<textarea value={characterForm.persona} onChange={event => updateCharacter('persona', event.target.value)} placeholder="身份、语气、背景与行为边界" /></label>
               <details className="character-personality-editor">
                 <summary>结构化人格（可选，用于稳定长期表现）</summary>
@@ -457,6 +497,16 @@ export function CharacterManagerPanel({ requestCommand, onActivate }: Props) {
               <div key={voice.id} className="character-library-card is-static">
                 <span><strong>{voice.name}</strong><small>{voice.id}</small></span>
                 <span className="character-library-meta">{voice.promptLang.toUpperCase()} · {voice.configured ? '资源完整' : '资源缺失'}</span>
+                {voice.emotionRefs && (
+                  <span className="character-library-meta">
+                    逐情绪参考 {voice.emotionRefs.usable}/{voice.emotionRefs.declared}
+                    {voice.emotionRefs.rejected
+                      ? ` · 弃用 ${Object.entries(voice.emotionRefs.rejected)
+                          .map(([emotion, reason]) => `${emotion}（${reason}）`)
+                          .join('、')}`
+                      : ''}
+                  </span>
+                )}
               </div>
             ))}
           </div>
@@ -481,6 +531,13 @@ export function CharacterManagerPanel({ requestCommand, onActivate }: Props) {
                   <div><input value={voiceForm[field]} onChange={event => updateVoice(field, event.target.value)} placeholder="可粘贴绝对路径" /><button type="button" onClick={() => void selectAsset(field, kind)}><FolderOpen size={15} />选择</button></div>
                 </label>
               ))}
+              <label className="character-asset-field">
+                <span>不复制权重</span>
+                <div>
+                  <input type="checkbox" checked={voiceForm.referenceOnly} onChange={event => updateVoice('referenceOnly', event.target.checked)} />
+                  <small className="character-import-note">权重需已在 models/tts/ 下。勾选后清单里写 `@engine/…` 引用它，包里只放参考音频——省约 313 MB。引擎目录挪走或改名会让这条声线失效（会明确报错）。</small>
+                </div>
+              </label>
               <button className="character-import-submit" disabled={!voiceComplete || busy} onClick={() => void submitVoice()}>
                 {busy ? '正在添加…' : '添加声线'}
               </button>

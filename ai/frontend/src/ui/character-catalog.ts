@@ -2,6 +2,8 @@ export type CharacterDescriptor = {
   id: string
   name: string
   replyLanguage: string
+  /** '' means "the voice pack decides" — see the spoken-language rule. */
+  speechLanguage: string
   live2dModel: string
   voiceConfigured: boolean
 }
@@ -11,6 +13,7 @@ export type CharacterForm = {
   name: string
   persona: string
   replyLanguage: string
+  speechLanguage: string
   modelId: string
   voiceId: string
   personalityProfile?: PersonalityProfile
@@ -42,6 +45,27 @@ export type VoiceDescriptor = {
   promptText: string
   promptLang: string
   configured: boolean
+  /**
+   * Present only for packs that declare per-emotion references. `rejected` appears
+   * only when an entry was dropped — a missing clip silently fell back to the pack's
+   * default reference before, so the emotion just sounded wrong with nothing to see.
+   */
+  emotionRefs?: { declared: number; usable: number; rejected?: Record<string, string> }
+}
+
+function readEmotionRefs(raw: unknown): VoiceDescriptor['emotionRefs'] {
+  if (!raw || typeof raw !== 'object') return undefined
+  const value = raw as Record<string, unknown>
+  const declared = typeof value.declared === 'number' ? value.declared : 0
+  if (!declared) return undefined
+  const usable = typeof value.usable === 'number' ? value.usable : 0
+  const rejected =
+    value.rejected && typeof value.rejected === 'object'
+      ? Object.fromEntries(
+          Object.entries(value.rejected as Record<string, unknown>).map(([k, v]) => [k, String(v)]),
+        )
+      : undefined
+  return { declared, usable, ...(rejected ? { rejected } : {}) }
 }
 
 export type VoiceForm = {
@@ -52,6 +76,13 @@ export type VoiceForm = {
   referenceAudio: string
   t2sModel: string
   vitsModel: string
+  /**
+   * Store the weights as `@engine/...` instead of copying them into the pack. The
+   * engine's asset root is their native home and the engine's own picker scans it,
+   * so the copy is ~313 MB per voice that buys nothing. The reference audio is
+   * always copied — it is the app's asset and the engine never reads it from disk.
+   */
+  referenceOnly: boolean
 }
 
 export type ModelDescriptor = {
@@ -117,6 +148,7 @@ export function buildCharacterPayload(form: CharacterForm) {
     name: form.name.trim(),
     persona: form.persona.trim(),
     reply_language: form.replyLanguage,
+    speech_language: form.speechLanguage,
     model_id: form.modelId,
     voice_id: form.voiceId,
     ...(form.personalityProfile
@@ -133,6 +165,7 @@ export function buildCharacterUpdatePayload(
     name: form.name.trim(),
     persona: form.persona.trim(),
     reply_language: form.replyLanguage,
+    speech_language: form.speechLanguage,
   }
   if (resourceReferencesEditable) {
     payload.model_id = form.modelId
@@ -153,6 +186,7 @@ export function buildVoicePayload(form: VoiceForm) {
     reference_audio: form.referenceAudio.trim(),
     t2s_model: form.t2sModel.trim(),
     vits_model: form.vitsModel.trim(),
+    reference_only: form.referenceOnly,
   }
 }
 
@@ -169,6 +203,7 @@ export function readCharacterCatalog(raw: Record<string, unknown>): {
       id: value.id,
       name: value.name,
       replyLanguage: String(value.reply_language || 'en'),
+      speechLanguage: String(value.speech_language || ''),
       live2dModel: String(value.live2d_model || ''),
       voiceConfigured: value.voice_configured === true,
     }]
@@ -195,6 +230,7 @@ export function readCharacterDetail(raw: Record<string, unknown>): CharacterDeta
     persona: String(value.persona || ''),
     personalityProfile: readPersonalityProfile(value.personality_profile),
     replyLanguage: String(value.reply_language || 'en'),
+    speechLanguage: String(value.speech_language || ''),
     modelId: String(value.model_id || value.live2d_model || ''),
     voiceId: String(value.voice_id || ''),
     voiceName: String(value.voice_name || value.voice_id || ''),
@@ -218,6 +254,9 @@ export function readVoiceCatalog(raw: Record<string, unknown>): VoiceDescriptor[
       promptText: String(value.prompt_text || ''),
       promptLang: String(value.prompt_lang || 'en'),
       configured: value.configured === true,
+      ...(readEmotionRefs(value.emotion_refs)
+        ? { emotionRefs: readEmotionRefs(value.emotion_refs) }
+        : {}),
     }]
   })
 }
