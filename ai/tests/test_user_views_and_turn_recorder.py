@@ -133,6 +133,34 @@ def test_voice_view_uses_character_voice_not_provider_class_name():
     assert "object" not in str(view)
 
 
+def test_voice_view_names_the_referenced_pack_not_a_stale_card_copy():
+    """One fact, one source: a reference-mode card carries only `voice_id`.
+
+    Measured 2026-09-16: the two views disagreed. The character catalog resolved
+    the pack ("Amiya"), while this view printed what the card still said from
+    creation time ("Monika" — the pack it was created with). The card no longer
+    carries a `voice` copy, so the pack has to be this view's source too.
+    """
+    from app.runtime.user_views import voice_display_name
+
+    assert voice_display_name({"tts": {"voice_id": "qiong"}}) == "穹妹"
+    assert voice_display_name({"tts": {"voice_id": "amiya"}}) == "Amiya"
+    # An embedded-mode card has no pack; its own field stays the only source.
+    assert voice_display_name({"tts": {"voice": "Lantern"}}) == "Lantern"
+    # An uninstalled pack falls back instead of raising.
+    assert voice_display_name({"tts": {"voice_id": "not-installed"}}) == ""
+    assert voice_display_name(
+        {"tts": {"voice_id": "not-installed", "voice": "Legacy"}}
+    ) == "Legacy"
+
+    runtime = type("Runtime", (), {"providers": {"asr": object(), "tts": object()}})()
+    view = build_voice_status_view(runtime, {
+        "name": "鲸鱼娘",
+        "card": {"tts": {"engine": "gsvi-v2pro", "voice_id": "qiong"}},
+    })
+    assert view["voice"]["name"] == "穹妹"
+
+
 def test_turn_recorder_persists_sanitized_read_only_trace(tmp_path: Path):
     recorder = TurnRecorder(tmp_path / "turns.db", max_turns=2, retention_days=30)
     turn = CharacterTurn(input=TurnInput(text="请读取文件"))
